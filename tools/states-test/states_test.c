@@ -83,6 +83,26 @@ int main(int argc, char **argv) {
     CHECK(States_Scan(list, 8) == 3);
   }
 
+  // States_SaveAsync: the .txt and the picture come from the writer too (the game's thread touches no file).
+  {
+    uint8_t *a = malloc(300);
+    memset(a, 7, 300);
+    StateInfo info = { 0 };
+    info.id = 0, info.has_info = true, info.saved_at = 4242, info.health = 123, info.mark = 2;
+    snprintf(info.version, sizeof(info.version), "vtest");
+    static uint16_t shot[kStateShotW * kStateShotH];
+    for (int i = 0; i < kStateShotW * kStateShotH; i++) shot[i] = (uint16_t)i;
+    CHECK(States_SaveAsync(0, a, 300, &info, shot));
+    States_WaitWrites();
+    StateInfo got;
+    CHECK(States_ReadInfo(0, &got) && got.health == 123 && got.mark == 2 && got.saved_at == 4242 && got.has_shot);
+    static uint16_t back[kStateShotW * kStateShotH];
+    CHECK(States_ReadShot(0, back) && !memcmp(back, shot, sizeof(shot)));
+    char times[200];
+    States_LastWriteTimes(times, sizeof(times));
+    CHECK(strstr(times, "sav_write=") != NULL);
+  }
+
   if (!g_fail) printf("states_test: OK\n");
   return g_fail != 0;
 }

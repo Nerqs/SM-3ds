@@ -70,7 +70,32 @@ bool States_WriteInfo(const StateInfo *si) {
 #include <3ds.h>
 static Thread g_writer;
 #endif
-static struct { uint8_t *data; size_t size; int id; volatile bool done, ok; } g_write;
+static struct {
+  uint8_t *data;
+  size_t size;
+  int id;
+  volatile bool done, ok;
+  bool has_info;
+  StateInfo info;
+  uint16_t *shot;
+  float ms[7];   // open, write, close, remove, rename, txt, img
+} g_write;
+
+static uint64_t Ticks(void) {
+#if defined(__3DS__)
+  return svcGetSystemTick();
+#else
+  return 0;
+#endif
+}
+static float TicksMs(uint64_t t) {
+#if defined(__3DS__)
+  return (float)((double)t * 1000.0 / SYSCLOCK_ARM11);
+#else
+  (void)t;
+  return 0;
+#endif
+}
 static int g_failed = -1;
 
 static int CmpNewest(const void *a, const void *b) {
@@ -99,6 +124,8 @@ int States_Scan(StateInfo *out, int max) {
     total++;
     if (n < max) States_ReadInfo(g_write.id, &out[n++]);
   }
+  for (int i = 0; i < n; i++)   // its .txt may not be written yet
+    if (g_write.data && !g_write.done && g_write.has_info && out[i].id == g_write.id) out[i] = g_write.info;
   qsort(out, n, sizeof(out[0]), CmpNewest);
   return total;
 }
@@ -174,15 +201,28 @@ static void WriteNow(void) {
   char path[48], tmp[56];
   Path(path, sizeof(path), g_write.id, "sav");
   snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  memset(g_write.ms, 0, sizeof(g_write.ms));
+  uint64_t t = Ticks(), t1;
+#define LAP(i) (t1 = Ticks(), g_write.ms[i] = TicksMs(t1 - t), t = t1)
   FILE *f = fopen(tmp, "wb");
+  LAP(0);
   bool ok = f && fwrite(g_write.data, 1, g_write.size, f) == g_write.size;
+  LAP(1);
   if (f && fclose(f) != 0) ok = false;
+  LAP(2);
   if (ok) {
     remove(path);
+    LAP(3);
     ok = rename(tmp, path) == 0;
+    LAP(4);
   } else {
     remove(tmp);
   }
+  if (ok && g_write.has_info) States_WriteInfo(&g_write.info);
+  LAP(5);
+  if (ok && g_write.shot) States_WriteShot(g_write.id, g_write.shot);
+  LAP(6);
+#undef LAP
   g_write.ok = ok;
   g_write.done = true;
 }
@@ -205,7 +245,21 @@ void States_WaitWrites(void) {
 #endif
   if (!g_write.ok) g_failed = g_write.id;
   free(g_write.data);
+  free(g_write.shot);
   g_write.data = NULL;
+  g_write.shot = NULL;
+}
+
+void States_LastWriteTimes(char *out, size_t size) {
+  const float *m = g_write.ms;
+  snprintf(out, size, "sav_open=%.1f sav_write=%.1f sav_close=%.1f old_remove=%.1f rename=%.1f txt=%.1f img=%.1f",
+           m[0], m[1], m[2], m[3], m[4], m[5], m[6]);
+}
+
+bool States_Writing(StateInfo *out) {
+  if (!g_write.data || g_write.done || !g_write.has_info) return false;
+  *out = g_write.info;
+  return true;
 }
 
 bool States_WriteBusy(void) { return g_write.data && !g_write.done; }
@@ -217,16 +271,23 @@ int States_TakeFailed(void) {
   return id;
 }
 
-bool States_WriteAsync(int id, uint8_t *data, size_t size) {
+bool States_SaveAsync(int id, uint8_t *data, size_t size, const StateInfo *info, const uint16_t *shot) {
   States_WaitWrites();
   g_write.data = data, g_write.size = size, g_write.id = id, g_write.done = false, g_write.ok = false;
+  g_write.has_info = info != NULL;
+  if (info) g_write.info = *info;
+  g_write.shot = NULL;
+  if (shot && (g_write.shot = malloc(sizeof(uint16_t) * kStateShotW * kStateShotH)))
+    memcpy(g_write.shot, shot, sizeof(uint16_t) * kStateShotW * kStateShotH);
 #if defined(__3DS__)
-  // Below the game's thread, on the system core when it can be had: it mostly waits for the card.
+  // Below the game's thread (as the SRAM writer, sram_writer.c): it mostly waits for the card.
   s32 prio = 0x30;
   svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-  g_writer = threadCreate(WriterMain, NULL, 16 * 1024, prio < 0x3E ? prio + 2 : 0x3F, -2, false);
+  g_writer = threadCreate(WriterMain, NULL, 16 * 1024, prio < 0x3F ? prio + 1 : 0x3F, -1, false);
   if (g_writer) return true;
 #endif
   WriteNow();
   return g_write.ok;
 }
+
+bool States_WriteAsync(int id, uint8_t *data, size_t size) { return States_SaveAsync(id, data, size, NULL, NULL); }

@@ -1294,6 +1294,12 @@ int main(int argc, char **argv) {
       // SCROLLS_OPEN=1: every scroll screen blue on frame 1, so the camera can follow her there.
       if (getenv("SCROLLS_OPEN") && k == 1)
         for (int i = 0; i < room_width_in_scrolls * room_height_in_scrolls && i < 50; i++) scrolls[i] = 1;
+      // SCROLLS_HEX=hex: the scroll screens a console state had (its WRAM 0xCD20 on), on frames 1 to 20, so the
+      // camera goes where it went there and WIDE hides what it hid.
+      if (getenv("SCROLLS_HEX") && k >= 1 && k <= 20) {
+        const char *h = getenv("SCROLLS_HEX");
+        for (int i = 0; i < 50 && h[2 * i] && h[2 * i + 1]; i++) { unsigned v; sscanf(h + 2 * i, "%2x", &v); scrolls[i] = (uint8)v; }
+      }
       if (getenv("FIREFLEA_DARK")) fireflea_darkness_level = (uint16)atoi(getenv("FIREFLEA_DARK"));
       // ROOM_INPUT2=hex@frame: other buttons from that frame on (e.g. come back through a door).
       if (getenv("ROOM_INPUT2")) {

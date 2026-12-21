@@ -311,6 +311,35 @@ static float TicksToMs(u64 ticks) {
   return (float)((double)ticks * 1000.0 / SYSCLOCK_ARM11);
 }
 
+// A log of every save state's times (debug/state-timing.txt, read over FTP): this thread's steps, the writer's, and the
+// longest frame from the save until 2 s after the writer finished. Written once all is over, so the write itself
+// is not in what it measures.
+static struct { bool on; int slot; float copy, shot, start, ui, worst; u64 last, done_at; } g_stt;
+
+static void StateTimingStart(int slot, float copy, float shot, float start, float ui) {
+  g_stt = (typeof(g_stt)){ true, slot, copy, shot, start, ui, 0, svcGetSystemTick(), 0 };
+}
+
+static void StateTimingFrame(void) {
+  if (!g_stt.on) return;
+  const u64 now = svcGetSystemTick();
+  const float ms = TicksToMs(now - g_stt.last);
+  if (ms > g_stt.worst) g_stt.worst = ms;
+  g_stt.last = now;
+  if (States_WriteBusy()) return;
+  if (!g_stt.done_at) g_stt.done_at = now;
+  if (TicksToMs(now - g_stt.done_at) < 2000) return;
+  g_stt.on = false;
+  char w[160];
+  States_LastWriteTimes(w, sizeof(w));
+  mkdir("debug", 0777);
+  FILE *f = fopen("debug/state-timing.txt", "a");
+  if (!f) return;
+  fprintf(f, "%s slot %d: copy=%.1f shot=%.1f start_thread=%.1f list=%.1f | writer: %s | worst frame %.1f ms\n",
+          APP_VERSION, g_stt.slot, g_stt.copy, g_stt.shot, g_stt.start, g_stt.ui, w, g_stt.worst);
+  fclose(f);
+}
+
 #if DEBUG_TOOLS
 // One log line per save or load state: where a slow one spends its time (state file, screenshot, RA progress).
 static void LogStateTiming(const char *what, int slot, bool ok, const char *state_file, u64 t_state, u64 t_shot,
@@ -997,19 +1026,28 @@ int main(int argc, char** argv) {
 #if DEBUG_TOOLS
       const u64 ts0 = svcGetSystemTick();
 #endif
+      const u64 ts0_all = svcGetSystemTick();
       ByteArray state = { 0 };
       bool ok = RtlSaveSnapshotToMemory(&state);
+      const u64 ts_copy = svcGetSystemTick();
+      const bool shot = ok && CaptureStateShot();
+      const u64 ts_shot = svcGetSystemTick();
+      StateInfo info;
+      BottomUi_StateInfoNow(g_ui.save_slot, &info);
+      info.has_shot = shot;
       if (ok) {
-        ok = States_WriteAsync(g_ui.save_slot, state.data, state.size);   // it frees the bytes
+        // The state, its .txt and its picture: all written by another thread. It frees the bytes.
+        ok = States_SaveAsync(g_ui.save_slot, state.data, state.size, &info, shot ? g_state_shot : NULL);
       } else {
         ByteArray_Destroy(&state);
       }
+      const u64 ts_start = svcGetSystemTick();
+      BottomUi_StateSaved(g_ui.save_slot, ok, ok ? &info : NULL);
+      const u64 ts_ui = svcGetSystemTick();
+      StateTimingStart(g_ui.save_slot, TicksToMs(ts_copy - ts0_all), TicksToMs(ts_shot - ts_copy),
+                       TicksToMs(ts_start - ts_shot), TicksToMs(ts_ui - ts_start));
 #if DEBUG_TOOLS
-      const u64 ts1 = svcGetSystemTick();
-#endif
-      BottomUi_StateSaved(g_ui.save_slot, ok, ok && CaptureStateShot() ? g_state_shot : NULL);   // writes the screenshot
-#if DEBUG_TOOLS
-      const u64 ts2 = svcGetSystemTick();
+      const u64 ts1 = ts_copy, ts2 = ts_ui;
 #endif
       if (ok) RetroAch_StateSaved(g_ui.save_slot);
 #if DEBUG_TOOLS
@@ -1048,6 +1086,7 @@ int main(int argc, char** argv) {
       GameText_Forget();
     }
     g_ui.req_reset = g_ui.req_save_state = g_ui.req_load_state = false;
+    StateTimingFrame();
     u64 t_logic = 0, t_draw = 0, t_ui = 0, t_pres = 0;
     DebugPerfExtra px;   // what the perf recorder writes for this frame
     memset(&px, 0, sizeof(px));

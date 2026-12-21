@@ -44,6 +44,13 @@ void States_MakeShot(const uint32_t *top_400x240, uint16_t *rgb565);
 // A state written in the background (`data`, malloc'ed, `size` bytes, freed once written) to the state `id`: the
 // old file is replaced only once the new one is whole. One at a time: a second one waits for the first.
 bool States_WriteAsync(int id, uint8_t *data, size_t size);
+// The same, and the state's .txt (`info`) and screenshot (`shot`, copied; NULL: none) from that thread too: saving
+// touches the SD card only there.
+bool States_SaveAsync(int id, uint8_t *data, size_t size, const StateInfo *info, const uint16_t *shot);
+// The last background write's times, for a log line: "sav_open=.. sav_write=.. ...", in ms.
+void States_LastWriteTimes(char *out, size_t size);
+// What the state being written will list as (the list is not rescanned for it), false when none is.
+bool States_Writing(StateInfo *out);
 // Waits for that write (before a load, a delete, the exit).
 void States_WaitWrites(void);
 bool States_WriteBusy(void);

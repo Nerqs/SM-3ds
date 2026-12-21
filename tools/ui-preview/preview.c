@@ -169,8 +169,10 @@ int main(int argc, char **argv) {
     Shot("title: Samus's face, MENU");
     perf.frames = (perf.frames / 240 + 1) * 240 + 10 - 16;   // the eyes shut (BlinkStep)
     Shot("title: Samus's face, blinking");
-    Tap(160, 224);
-    Shot("title: MENU opened");
+    Tap(261, 224);
+    Shot("title: MENU opened (BACK only, no HUD)");
+    Tap(261, 224);
+    Shot("title: BACK, Samus's face again");
     game_state = state;
   }
   TapTab(kMap);
@@ -194,6 +196,11 @@ int main(int argc, char **argv) {
   Shot("map, HUD on the right side");
   Tap(280, 96);                      // the column's second weapon row
   Shot("map, HUD on the right side, a weapon tapped");
+  BottomUi_SetStartPaused(true);     // START, then SELECT: the area's items, over the whole screen
+  BottomUi_Pad(kUiPadSelect, kUiPadSelect);
+  Shot("map, HUD on the right side, START + SELECT: items window");
+  BottomUi_Pad(kUiPadB, kUiPadB);
+  BottomUi_SetStartPaused(false);
   g_ui.hud_side = false;
   TapTab(kStatus);
   Shot("samus");

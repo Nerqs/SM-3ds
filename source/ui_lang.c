@@ -237,6 +237,7 @@ static const char *const kText[kStrCount] = {
   [kStrOptPlay] = "PLAY",
   [kStrOptButtons] = "CHANGE BUTTONS",
   [kStrOptReduxList] = "WHAT REDUX CHANGES",
+  [kStrNavBack] = "BACK",
   [kStrOptPadHelp] = "BOTTOM SCREEN BUTTONS",
   [kStrOptInfoPadHelp] = "WHAT EACH BUTTON DOES ON THE BOTTOM SCREEN WHILE START HOLDS THE GAME, AND ZL / ZR IN THE GAME.",
   [kStrPhStart] = "HOLD THE GAME HERE / GO ON",

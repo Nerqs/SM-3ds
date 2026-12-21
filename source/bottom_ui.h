@@ -125,7 +125,11 @@ void BottomUi_Toast(const char *msg);
 
 // The main loop reports what it did with req_save_state / req_load_state /
 // req_reset, so the States tab can describe the slot and forget stale debug state.
-void BottomUi_StateSaved(int slot, bool ok, const uint16_t *shot);   // `shot`: the top screen, 200x120 RGB565, or NULL
+struct StateInfo_;
+// What the list will show for a state saved now in `slot` (its mark kept): read from the list, not the SD card.
+void BottomUi_StateInfoNow(int slot, void *state_info);
+// A state saved (or not): the list is updated from `state_info` (a StateInfo, NULL when !ok), not rescanned.
+void BottomUi_StateSaved(int slot, bool ok, const void *state_info);
 void BottomUi_StateLoaded(int slot, bool ok);
 void BottomUi_GameReset(void);
 // A map station was used (g_rtl_map_station_hook): the MAP page, on Samus, where the new map fades in over the old one.

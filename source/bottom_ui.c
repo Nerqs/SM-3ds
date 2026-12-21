@@ -385,6 +385,7 @@ static struct { bool active, dragging; int start_x, start_y, last_x, last_y; } g
 static struct { int c0, c1, r0, r1; } g_map_shown = { 0, kSmMapCols - 1, 0, kSmMapRows - 1 };   // cells drawn, inclusive
 
 static bool SideHud(void);
+static bool TitleView(void);
 static int MapX1(void) { return SideHud() ? 240 : 312; }
 static int MapY0(void) { return SideHud() ? 16 : 40; }
 
@@ -1466,9 +1467,9 @@ static void StatusTouch(int x, int y) {
 enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
 static const uint8_t kHudBarX[kHudBarItems] = { 88, 127, 154, 181, 208 };   // by kSmHudMissiles + i, as kHudIcons
 enum { kHudBig = 12 };   // the weapons' tiles in the bar and the column: half as big again as the game's
-enum { kSideX = 252, kSideY0 = 26, kSideW = SCREEN_W - kSideX, kSideItemY = 66, kSideItemH = 28 };   // the column
+enum { kSideX = 252, kSideY0 = 26, kSideW = SCREEN_W - kSideX, kSideItemY = 64, kSideItemH = 29 };   // the column
 
-static bool SideHud(void) { return g_ui.hud_side && g_tab == TAB_MAP; }
+static bool SideHud(void) { return g_ui.hud_side && g_tab == TAB_MAP && g_modal == MODAL_NONE; }   // a window has the whole screen
 static uint32_t g_hud_bar_key;
 
 // A tile of the HUD (2bpp, $9AB200) in the pause screen's copy of its palettes.
@@ -1524,12 +1525,15 @@ static uint32_t HudBarKey(void) {
   return h;
 }
 
-static void DrawHudItem(Surface s, int i, int x, int y) {
+static void DrawHudItemAs(Surface s, int i, int x, int y, int size) {
   const int w = kHudIcons[i].w;
   for (int k = 0; k < w * kHudIcons[i].h; k++)   // palette 5, 4 when selected, as ToggleHudItemHighlight
-    DrawHudTileScaled(s, x + k % w * kHudBig, y + k / w * kHudBig, kHudBig,
+    DrawHudTileScaled(s, x + k % w * size, y + k / w * size, size,
                       HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k]);
 }
+static void DrawHudItem(Surface s, int i, int x, int y) { DrawHudItemAs(s, i, x, y, kHudBig); }
+// In the column the square icons (2x2 tiles) are drawn bigger, about as big as the missile's (3x2): 28x28 and 36x24.
+static int SideIconSize(int i) { return kHudIcons[i].w == 3 ? kHudBig : 14; }
 
 // OPTIONS -> HUD LAYOUT, on the MAP page: the energy and the weapons in a column on the right, the weapons in rows
 // easy to tap, their counts beside them.
@@ -1551,8 +1555,9 @@ static void DrawHudSide(Surface s) {
   for (int i = 0, n = 0; i < kHudBarItems; i++) {
     if (!HudBarHas(i)) continue;
     const int y = kSideItemY + n++ * kSideItemH;
-    DrawHudItem(s, i, kSideX + 4, y + 2);
-    if (i < 3) DrawHudNumber(s, kSideX + 4 + kHudIcons[i].w * kHudBig + 2, y + 10, i == 0 ? 3 : 2, ammo[i]);
+    const int size = SideIconSize(i);
+    DrawHudItemAs(s, i, kSideX + 4, y + (28 - kHudIcons[i].h * size) / 2, size);
+    if (i < 3) DrawHudNumber(s, kSideX + 4 + kHudIcons[i].w * size + 2, y + 10, i == 0 ? 3 : 2, ammo[i]);
   }
 }
 
@@ -1580,6 +1585,7 @@ static void DrawHudBar(Surface s) {
   if (SceneRec_Active()) UiDrawText(s, fx, 21, 1, COL_BAD, "REC"), fx += 20;
   if (Debug_PerfRecording()) UiDrawText(s, fx, 21, 1, COL_BAD, "PRF"), fx += 20;
   if (g_cheats.invincible || g_cheats.max_mode) UiDrawText(s, fx, 21, 1, COL_WARN, "CHT");
+  if (TitleView()) return;   // no game yet (the RAM may still hold the last one's)
   if (side) {
     DrawHudSide(s);
     return;
@@ -1621,7 +1627,8 @@ static Rect NavRect(int i) { return (Rect){ 12 + i * 101, 212, 94, 24 }; }
 
 static void DrawNavButtons(Surface s, int shown) {
   const char *label[kNavButtons] = { GameTextOr(Tr(kStrMapMark), "MAP"), "SAMUS", "MENU" };
-  for (int i = 0; i < kNavButtons; i++) {
+  if (TitleView()) label[2] = GameTextOr(Tr(kStrNavBack), "BACK"), shown = 2;   // before a game: back to Samus's face
+  for (int i = TitleView() ? 2 : 0; i < kNavButtons; i++) {
     const Rect r = NavRect(i);
     const bool on = i == shown;
     UiFillRect(s, r.x, r.y, r.w, r.h, on ? RGB(152, 112, 200) : RGB(110, 110, 110));
@@ -1874,6 +1881,31 @@ static void DrawPauseTileScaled(Surface s, int x, int y, int w, int h, uint16_t 
     }
 }
 
+// A tile at half as big again (12x12), smoothed: each pixel the mean of the 1, 2 or 4 source pixels it covers (the
+// game's pixel letters at 1.5x without the uneven doubled columns of plain scaling; SAMUS page boxes).
+static void DrawPauseTile12(Surface s, int x, int y, uint16_t entry) {
+  uint16_t px[64];
+  SmMap_TilePixels(entry, px);
+  for (int yy = 0; yy < 12; yy++) {
+    const int sy0 = yy / 3 * 2 + (yy % 3 == 2), sy1 = yy / 3 * 2 + (yy % 3 != 0);
+    for (int xx = 0; xx < 12; xx++) {
+      const int sx0 = xx / 3 * 2 + (xx % 3 == 2), sx1 = xx / 3 * 2 + (xx % 3 != 0);
+      const int sx = x + xx, sy = y + yy;
+      if (sx < 0 || sy < 0 || sx >= s.w || sy >= s.h) continue;
+      uint32_t *dst = s.px + sx * s.h + (s.h - 1 - sy);
+      unsigned r = 0, g = 0, bl = 0, n = 0;
+      const int ys[2] = { sy0, sy1 }, xs[2] = { sx0, sx1 };
+      for (int a = 0; a < 2; a++)
+        for (int c = 0; c < 2; c++) {
+          const uint16_t v = px[ys[a] * 8 + xs[c]];
+          uint32_t rgb = v ? Bgr555ToRgb(v) : *dst;   // see-through: what is under it
+          r += rgb >> 24, g += rgb >> 16 & 0xFF, bl += rgb >> 8 & 0xFF, n += v != 0;
+        }
+      if (n) *dst = (r / 4) << 24 | (g / 4) << 16 | (bl / 4) << 8 | 0xFF;
+    }
+  }
+}
+
 // The row of tile 0x154 (a box's side with a line leaving it, at its outer column) where the line is: its 5th, or
 // its 4th flipped upside down. The colour is that line's: the outer column's pixel there.
 static int EqStubRow(uint16_t entry, bool right, uint16_t *col) {
@@ -1894,6 +1926,7 @@ static void DrawEqMap(Surface s, const uint16_t *map) {
       if ((e & 0x3FF) <= 1) continue;
       const Rect r = EqCellRect(row, col);
       if (r.w == 8 && r.h == 8) DrawPauseTile(s, r.x, r.y, e);
+      else if (r.w == 12 && r.h == 12) DrawPauseTile12(s, r.x, r.y, e);
       else DrawPauseTileScaled(s, r.x, r.y, r.w, r.h, e);
     }
   for (int i = 0; i < kEqBoxCount; i++) {
@@ -2173,6 +2206,7 @@ static void NewState(void) {
 // Opens the card `i` (MODAL_STATE).
 static void OpenState(int i) {
   g_st_detail = g_states[i];
+  if (States_WriteBusy()) States_WaitWrites();   // its picture may be the one being written
   g_st_shot_ok = States_ReadShot(g_st_detail.id, g_st_shot);
   g_arm_state = -1;
   g_modal = MODAL_STATE;
@@ -2333,16 +2367,31 @@ static void StateDetailTouch(int x, int y) {
   g_arm_state = -1;
 }
 
-void BottomUi_StateSaved(int slot, bool ok, const uint16_t *shot) {
-  if (ok) {
-    // Saving over a state keeps its mark.
-    StateInfo old, now;
-    const bool had = States_ReadInfo(slot, &old);
-    CurrentStateInfo(&now, slot, had ? old.mark : 0);
-    States_WriteInfo(&now);
-    if (shot) States_WriteShot(slot, shot);
+void BottomUi_StateInfoNow(int slot, void *state_info) {
+  int mark = 0;   // saving over a state keeps its mark
+  for (int i = 0; i < g_states_n; i++)
+    if (g_states[i].id == slot) mark = g_states[i].mark;
+  CurrentStateInfo(state_info, slot, mark);
+}
+
+// Nothing here touches the SD card: the state's files are written by another thread (States_SaveAsync), and the
+// game would wait for the card behind it.
+void BottomUi_StateSaved(int slot, bool ok, const void *state_info) {
+  if (ok && state_info) {
+    const StateInfo *now = state_info;
+    int at = -1;
+    for (int i = 0; i < g_states_n; i++)
+      if (g_states[i].id == slot) at = i;
+    if (at < 0) {   // a new one: the newest, first
+      if (g_states_n < kStListMax) g_states_n++;
+      at = g_states_n - 1;
+      g_states_total++;
+    }
+    for (int i = at; i > 0; i--) g_states[i] = g_states[i - 1];
+    g_states[0] = *now;
+  } else if (!ok) {
+    RefreshSlots();
   }
-  RefreshSlots();
   char buf[64];
   snprintf(buf, sizeof(buf), Tr(ok ? kStrSavedSlot : kStrSaveFailed), StPosition(slot));
   Toast(buf);
@@ -4357,14 +4406,14 @@ static void SelectTab(Tab t) {
 // CinematicFunction_Intro_Initial loads them, VRAM 0 and BG2's 0x4800), its palettes (kPalettes_Intro), and the eyes'
 // tiles of the blink (CinematicBgPreInstr_SamusBlink's instructions write them into the tilemap's rows 13 and 14).
 static bool TitleView(void) {
-  return game_state <= 5 || game_state >= 0x28;   // and the title's demos (0x28-0x2C)
+  return game_state <= 7 || game_state >= 0x28;   // up to a game's start, and the title's demos (0x28-0x2C)
 }
 static bool TitlePage(void) { return TitleView() && !MenuTab(); }
 
 static struct { bool tried, ok; uint8_t tiles[0x8000], map[0x800]; } *g_face;
 static int g_blink_drawn = -1;
 enum { kTitleX = 32, kTitleY = 8, kTitleRow0 = 2, kTitleRows = 24 };   // the tilemap's rows shown
-static Rect TitleMenuRect(void) { return (Rect){ 113, 212, 94, 24 }; }
+static Rect TitleMenuRect(void) { return NavRect(2); }   // where MENU is in the game
 
 // The game's decompressor (DecompressToMem), reading the ROM by itself: the game's own keeps its position in RAM.
 static void FaceDecompress(uint32_t src, uint8_t *dst, int cap) {
@@ -4480,7 +4529,14 @@ static void TouchDownImpl(int x, int y) {
       SideHudTouch(y);
       return;
     }
-    if (g_modal == MODAL_NONE && y < 26 && !SideHud()) {
+    if (TitleView() && g_modal == MODAL_NONE) {   // the menu before a game: BACK only, to Samus's face; no HUD
+      if (UiIn(NavRect(2), x, y)) {
+        SelectTab(TAB_MAP);
+        return;
+      }
+      if (y < 26 || y >= 210) return;
+    }
+    if (g_modal == MODAL_NONE && y < 26 && !SideHud() && !TitleView()) {
       HudBarTouch(x);
       return;
     }
