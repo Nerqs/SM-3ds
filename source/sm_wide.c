@@ -23,6 +23,8 @@ static bool g_in_door, g_door_scrolling;
 static bool g_lean_ok;      // g_left is this room's lean (the sideways slide starts from it)
 static uint16 g_lean_room;
 enum { kLeanStep = 2 };      // px a frame the lean may slide sideways
+static int g_lean_first, g_lean_last;   // the room columns the lean's edges stood at last frame
+static int g_lean_slide;     // what is left of the slide: the lean shown minus its target
 static int g_door_last_count;
 static int g_bg2_dx;          // BG2 shift that keeps the parallax with the leaned view
 static bool g_filled;
@@ -670,13 +672,20 @@ static void BeforePpuDraw(void) {
   g_in_door = false;
   int edge_lo = g_room_still[0], edge_hi = g_room_still[2];
   ShownEdgesX(&edge_lo, &edge_hi);
-  // The target changes with where the camera is (a side screen that is room at some height and filler at another),
-  // so the view slides to it instead of jumping; a new room (a warp, a loaded state) takes it at once.
-  int lean = LeanX(edge_lo, edge_hi);
-  if (g_lean_ok && g_lean_room == room_ptr) {
-    const int cur = -g_left;
-    lean = lean > cur + kLeanStep ? cur + kLeanStep : lean < cur - kLeanStep ? cur - kLeanStep : lean;
-  }
+  // Near an edge the target moves one to one with the camera, which holds the view still against the edge: that part
+  // is followed at once. Limiting it too let the view run past the edge and spring back whenever the camera moved
+  // faster than the slide. Only a change of the edges themselves (a side screen that is room at some height and filler
+  // at another) slides; a new room (a warp, a loaded state) takes its lean at once.
+  const int first = edge_lo - g_room_still[0], last = edge_hi - g_room_still[0];
+  const int target = LeanX(edge_lo, edge_hi);
+  if (!g_lean_ok || g_lean_room != room_ptr)
+    g_lean_slide = 0;
+  else if (first != g_lean_first || last != g_lean_last)   // from where the old edges would show the view now
+    g_lean_slide += LeanX(g_room_still[0] + g_lean_first, g_room_still[0] + g_lean_last) - target;
+  g_lean_slide = g_lean_slide > kLeanStep ? g_lean_slide - kLeanStep : g_lean_slide < -kLeanStep ? g_lean_slide + kLeanStep : 0;
+  g_lean_first = first, g_lean_last = last;
+  int lean = target + g_lean_slide;
+  lean = lean > 0 ? 0 : lean < -2 * g_margin_x ? -2 * g_margin_x : lean;
   g_lean_ok = true, g_lean_room = room_ptr;
   SetLean(lean);
   SetLeanY(LeanY(g_room_still[1], g_room_still[3]));
