@@ -17,7 +17,7 @@ Features **full stereoscopic 3D with per-layer depth** and **widescreen gameplay
 
 - **Stereoscopic 3D:** True per-layer depth using the 3DS parallax barrier hardware. Runs at a rock-solid **60 fps on New 3DS** and **60 fps in gameplay on Old 3DS / 2DS**.
 - **Widescreen Mode (VIEW: WIDE):** Expands the playfield laterally to 336 px, filling the native 5:3 400x240 top screen of the 3DS while keeping enemies and projectiles alive in the extended margins. Original 4:3 (256x224) aspect ratio is also selectable (`VIEW: ORIGINAL`). OPTIONS -> SCREEN -> HUD SPREAD moves the HUD's energy and minimap towards the screen's corners (a bar, 0 % keeps it as in the original).
-- **Volume (OPTIONS -> SOUND):** VOLUME raises the game's sound up to 400 % on top of the console's slider (200 % by default; loud peaks are softened, not clipped), and MUSIC and EFFECTS set each one's share, 100 % being the original's mix.
+- **Volume (MENU -> SOUND):** VOLUME raises the game's sound up to 400 % on top of the console's slider (200 % by default; loud peaks are softened, not clipped), and MUSIC and EFFECTS set each one's share, 100 % being the original's mix.
 - **Modern Controls Scheme:** Play with modern ergonomics (B runs, L aims diagonally, R + X / Y / B fires missiles / super missiles / grapple / X-ray, Y rolls into morph ball) or choose the classic SNES button layout. Every button can be remapped; on a New 3DS a weapon can go on ZL or ZR.
 - **Play aids:** skip the intro (to Ceres station, or straight to planet Zebes), the automatic bomb jump, and the charge beam pulling in health and ammo drops (optional).
 - **Touchscreen Bottom UI:**
@@ -26,7 +26,7 @@ Features **full stereoscopic 3D with per-layer depth** and **widescreen gameplay
   - **Save States Tab:** Unlimited save states with in-game screenshot thumbnails, gameplay stats (time, energy, missiles, area), and color marks.
   - **RetroAchievements Tab:** Full RetroAchievements support (softcore) with achievement cards, progress tracking, and on-screen popups (customizable to top or bottom screen).
   - **Options Tab:** grouped by topic (general, screen, play, updates), scrolling, with a description of each setting at the bottom: language, audio, spoilers, display modes (Pixel Perfect / Scaled), view modes (Original / WIDE), HUD, FPS counter, frame pacing (AUTO, LOCK 30, NO SKIP), controls scheme and play aids, updates. A New 3DS always runs in its 804 MHz mode.
-- **Self-Updater:** Check and install the latest updates directly from the console (OPTIONS -> UPDATES), complete with version notes. Both the installed CIA and the Homebrew Launcher `.3dsx` update themselves.
+- **Self-Updater:** Check and install the latest updates directly from the console (MENU -> GENERAL -> UPDATES), complete with version notes. Both the installed CIA and the Homebrew Launcher `.3dsx` update themselves.
 - **Multilingual Support:** English, Spanish, Catalan, French, Portuguese, and Japanese. Custom translations can also be loaded from the SD card (`lang/` folder).
 - **Sound:** Authentic emulated SNES SPC700 sound chip playback.
 
@@ -84,7 +84,7 @@ You need a 3DS with custom firmware (e.g. Luma3DS) and FBI or another CIA instal
 
 **Homebrew Launcher instead of a CIA:** every release also has `sm-3ds.3dsx`. Copy it to
 `sdmc:/3ds/` (any name; a new download with the same name replaces the old one), put the ROM in the same folder as in step 3 and open it from the Homebrew
-Launcher. Saves and settings are the same files as the CIA's. Its updater (OPTIONS -> UPDATES)
+Launcher. Saves and settings are the same files as the CIA's. Its updater (MENU -> GENERAL -> UPDATES)
 downloads the new `.3dsx` over the old one and starts it again (with Luma3DS; with another
 launcher it quits to it and you open it again); it never installs anything as a title. A file
 still named as the downloads up to v1.0.3 (`sm-3ds-v1.0.3.3dsx` and so on) becomes `sm-3ds.3dsx`
@@ -105,20 +105,20 @@ Everything else the game writes lives in the same folder:
 
 ## Controls
 
-The port offers two control schemes selectable in **OPTIONS -> CONTROLS** (or by tapping the "?" button beside CONTROLS):
+The port offers two control schemes selectable in **MENU -> CONTROLS** (their buttons are in CHANGE BUTTONS there):
 
 - **CLASSIC:** Maps 3DS buttons directly to original SNES buttons (D-pad/Circle Pad moves, B runs, A jumps, X fires, Select switches weapon, Y cancels weapon, R/L aim diagonally).
 - **MODERN:** B runs (as in the original), L aims diagonally, R + X / Y / B fires missiles / super missiles / special weapons, Y rolls into morph ball. Every button can be remapped; on a New 3DS a weapon can go on ZL or ZR instead of R + a button.
 
 **Skipping the intro:** while the intro plays, START opens a choice at the bottom of the screen: go to Ceres station (only the story is skipped) or straight to planet Zebes (Ceres, its tutorial, boss and escape are skipped too). B goes back to the intro.
 
-**Charge beam pulls drops** (off by default; OPTIONS -> PLAY -> CHARGE PULLS DROPS): while the charge beam charges, the health and ammo enemies drop near Samus fly to her and are picked up.
+**Charge beam pulls drops** (off by default; MENU -> PLAY -> CHARGE PULLS DROPS): while the charge beam charges, the health and ammo enemies drop near Samus fly to her and are picked up.
 
-**Auto bomb jump** (both schemes, on by default; OPTIONS -> PLAY -> AUTO BOMB JUMP): hold the bomb button in the morph ball and Samus climbs by herself, laying each bomb on the frame that keeps the infinite bomb jump going. Tapping the button lays bombs as always; letting go stops the climb. It does nothing in water or lava without the Gravity Suit, where bombs barely lift the ball.
+**Auto bomb jump** (both schemes, on by default; MENU -> CONTROLS -> AUTO BOMB JUMP): hold the bomb button in the morph ball and Samus climbs by herself, laying each bomb on the frame that keeps the infinite bomb jump going. Tapping the button lays bombs as always; letting go stops the climb. It does nothing in water or lava without the Gravity Suit, where bombs barely lift the ball.
 
-**Auto run** (both schemes, off by default; OPTIONS -> PLAY -> AUTO RUN): Samus runs without the run button, but only after a moment of walking in one direction, so a short press is still a step. Holding the run button walks instead.
+**Auto run** (both schemes, off by default; MENU -> CONTROLS -> AUTO RUN): Samus runs without the run button, but only after a moment of walking in one direction, so a short press is still a step. Holding the run button walks instead.
 
-**Heavy physics** (off by default; OPTIONS -> PLAY -> HEAVY PHYSICS): Samus falls about twice as fast and jumps harder, closer to Zero Mission. The values are those of the optional Heavy Physics patch of [Super Metroid Redux](https://github.com/ShadowOne333/Super-Metroid-Redux); the automatic bomb jump keeps working with them.
+**Heavy physics** (off by default; MENU -> PLAY -> HEAVY PHYSICS): Samus falls about twice as fast and jumps harder, closer to Zero Mission. The values are those of the optional Heavy Physics patch of [Super Metroid Redux](https://github.com/ShadowOne333/Super-Metroid-Redux); the automatic bomb jump keeps working with them.
 
 The bottom screen is operated entirely by touch:
 - **STATUS:** Tap weapons to equip them. **Hold down (0.5s)** on any item or beam to toggle it on/off without pausing. Tap reserve tanks to switch AUTO / MANUAL.
@@ -129,7 +129,7 @@ The bottom screen is operated entirely by touch:
 
 ## Languages
 
-OPTIONS -> LANGUAGE switches the bottom screen and the game's message boxes (items, stations, save prompt) between:
+MENU -> GENERAL -> LANGUAGE switches the bottom screen and the game's message boxes (items, stations, save prompt) between:
 - English
 - Spanish (Español)
 - Catalan (Català)

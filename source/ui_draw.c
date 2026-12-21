@@ -195,11 +195,11 @@ void UiDrawButton(Surface s, Rect r, uint32_t bg, const char *label) {
 void UiDrawBox(Surface s, Rect r, uint32_t body, uint32_t border, bool pressed) {
   if (pressed) {
     body = COL_PRESSED;
-    border = RGB(210, 235, 255);
+    border = RGB(255, 232, 168);
   }
   UiFillRect(s, r.x, r.y, r.w, r.h, border);
   UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, body);
-  UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, 1, pressed ? border : RGB(90, 130, 180));
+  UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, 1, pressed ? border : RGB(112, 88, 152));
 }
 
 void UiDrawBoxLabel(Surface s, Rect r, uint32_t body, uint32_t border, uint32_t text, bool pressed, const char *label) {

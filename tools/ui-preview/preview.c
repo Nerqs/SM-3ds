@@ -76,39 +76,42 @@ static void Drag(int x0, int y0, int x1, int y1) {
   BottomUi_TouchUp();
 }
 
-// Tab x positions: 4 + slot * 34, slots in drawing order (DEBUG last, when built).
+// The tabs. MAP, SAMUS (STATUS) and MENU (OPTIONS) are the buttons at the bottom; the save states and the achievements are
+// rows of the menu and DEBUG is on its frame. Only DEBUG has the old tab bar, its icons at 4 + slot * 34 in this order.
 enum { kMap = 0, kStatus = 1, kStates = 2, kAchievements = 3, kOptions = 4, kDebug = 5 };
+enum { kMenuStatesRow = 0, kMenuControls, kMenuPlay, kMenuScreen, kMenuSound, kMenuAchievementsRow, kMenuItems, kMenuGeneral };
 static int g_shown_tab = kStatus;   // where it starts without a config.ini
+static void MenuRow(int row) { Tap(160, 43 + row * 19 + 9); }
 static void TapTab(int slot) {
   if (slot == g_shown_tab) return;
-  if (g_shown_tab == kMap || g_shown_tab == kStatus) Tap(261, 224);   // no tab bar there: MENU opens the OPTIONS tab, which has it
-  Tap(4 + slot * 34 + 15, 12);
+  if (g_shown_tab == kDebug) {
+    Tap(4 + slot * 34 + 15, 12);
+  } else {
+    Tap(slot == kMap ? 59 : slot == kStatus ? 160 : 261, 224);
+    if (slot == kStates) MenuRow(kMenuStatesRow);
+    if (slot == kAchievements) MenuRow(kMenuAchievementsRow);
+    if (slot == kDebug) Tap(270, 204);
+  }
   g_shown_tab = slot;
 }
 // The MAP page: a double tap switches the zoom around the point; the arrow right of a name of up to 8 letters.
 static void MapZoom(int x, int y) { Tap(x, y), Tap(x, y); }
 static void MapNextArea(void) { Tap(200, 34); }
 
-// The OPTIONS list (OptLayout in bottom_ui.c) scrolled to its top or its end by a drag, and a point in
-// each cell there.
-static void OptTop(void) {   // two drags too: the list is longer than one drag
-  for (int i = 0; i < 2; i++) BottomUi_TouchDown(160, 40), BottomUi_TouchMove(160, 239), BottomUi_TouchUp();
+// A page of the menu, and the settings in it by row (kPages in bottom_ui.c).
+static void OptPage(int row) {
+  TapTab(kOptions);
+  Tap(261, 224);   // MENU: back to the list
+  MenuRow(row);
 }
-static void OptEnd(void) {   // the list ends at y 204: two drags reach its end
-  for (int i = 0; i < 2; i++) BottomUi_TouchDown(160, 200), BottomUi_TouchMove(160, 30), BottomUi_TouchUp();
-}
-// SCREEN and PLAY where they were before the SOUND group (#67): the list scrolled 86 px from its top (the
-// drag starts on HUD, not on a bar).
-static void OptScreen(void) { OptTop(), BottomUi_TouchDown(160, 200), BottomUi_TouchMove(160, 114), BottomUi_TouchUp(); }
-enum { kOptLanguageX = 20, kOptSpoilersX = 95, kOptGeneralY = 55 };   // at the top
-enum { kOptAudioX = 40, kOptSoundY = 110, kOptSound2Y = 144 };          // at the top: AUDIO | VOLUME, MUSIC | EFFECTS
-enum { kOptVolumeBarX = 166, kOptMusicBarX = 14, kOptSfxBarX = 166, kOptSliderW = 101 };   // a bar's 0 %, its length
-// the rest from OptScreen()
-enum { kOptDisplayX = 20, kOptViewX = 95, kOptHudX = 200, kOptScreenY = 105 };
-enum { kOptFpsX = 20, kOptFramesX = 95, kOptScreen2Y = 140 };
-enum { kOptControlsX = 40, kOptHelpX = 140, kOptAutoBombX = 200, kOptPlayY = 192 };
-enum { kOptChargeX = 200, kOptReduxHelpX = 290, kOptChargeEndY = 50 };   // at the end: REDUX (beside AUTO SPACE JUMP) and its "?"
-enum { kOptUpdateX = 20, kOptChannelX = 95, kOptUpdatesX = 170, kOptNotesX = 245, kOptUpdatesY = 100, kOptResetY = 152 };
+static int OptRowY(int row) { return 43 + row * 16 + 7; }
+static void OptRow(int row) { Tap(40, OptRowY(row)); }
+enum { kOptScheme = 0, kOptButtons, kOptAutoBomb };                                  // CONTROLS
+enum { kOptChargePull = 0, kOptHeavy, kOptRedux, kOptReduxList };                    // PLAY
+enum { kOptDisplay = 0, kOptView, kOptSpread, kOptHud, kOptFps, kOptFrames };        // SCREEN
+enum { kOptAudio = 0, kOptVolume, kOptMusic, kOptSfx };                              // SOUND
+enum { kOptLanguage = 0, kOptSpoilers, kOptUpdate, kOptChannel, kOptUpdates, kOptNotes, kOptReset };   // GENERAL
+enum { kOptBarX = 150, kOptBarW = 112 };                                             // a slider's bar
 
 int main(int argc, char **argv) {
   if (!SnesInit(argv[1])) { fprintf(stderr, "cannot load %s\n", argv[1]); return 1; }
@@ -249,9 +252,8 @@ int main(int argc, char **argv) {
     Tap(30, 204);                      // the items count
     Shot("items window, spoilers off");
     Tap(160, 220);                     // CLOSE
-    TapTab(kOptions);
-    OptTop();
-    Tap(kOptSpoilersX, kOptGeneralY);  // SPOILERS: on
+    OptPage(kMenuGeneral);
+    OptRow(kOptSpoilers);              // SPOILERS: on
     Shot("options, spoilers on");
     TapTab(kStatus);
     Shot("status, spoilers on");
@@ -263,14 +265,12 @@ int main(int argc, char **argv) {
     Tap(160, 220);
     g_now += 1000;
     MapZoom(160, 120);                 // back to 1X
-    TapTab(kOptions);
-    OptTop();
-    Tap(kOptSpoilersX, kOptGeneralY);  // SPOILERS: off again
+    OptPage(kMenuGeneral);
+    OptRow(kOptSpoilers);              // SPOILERS: off again
   }
   {   // The CONTROLS window: both schemes, a row waiting for its button, then changed (P4.18).
-    TapTab(kOptions);
-    OptScreen();
-    Tap(kOptHelpX, kOptPlayY);         // the "?" beside CONTROLS
+    OptPage(kMenuControls);
+    OptRow(kOptButtons);               // CHANGE BUTTONS
     Shot("controls window");
     Tap(150 + 80 + 5, 30 + 5);         // the other tab
     Shot("controls window, the other scheme");
@@ -295,7 +295,7 @@ int main(int argc, char **argv) {
   BottomUi_TouchMove(150, 70);
   BottomUi_TouchUp();
   Shot("states, scrolled");
-  Tap(150, 46 + 5);                  // the card at the top: its detail window
+  Tap(150, 60 + 5);                  // the card at the top: its detail window
   Shot("state detail window");
   Tap(62 + 3 * 30 + 5, 172 + 5);     // a mark
   Tap(12 + 2 * 76 + 5, 198 + 5);     // DELETE: armed
@@ -306,45 +306,50 @@ int main(int argc, char **argv) {
   extern bool g_preview_ra_toast;
   TapTab(kAchievements);
   Shot("achievements");
-  BottomUi_TouchDown(150, 220);      // drag the list up by 60 px
-  for (int y = 216; y >= 160; y -= 8) BottomUi_TouchMove(150, y);
+  BottomUi_TouchDown(150, 190);      // drag the list up by 60 px
+  for (int y = 186; y >= 130; y -= 8) BottomUi_TouchMove(150, y);
   BottomUi_TouchUp();
   Shot("achievements, list dragged");
-  BottomUi_TouchDown(312, 237);      // the scrollbar's bottom end
+  BottomUi_TouchDown(305, 197);      // the scrollbar's bottom end
   BottomUi_TouchUp();
   Shot("achievements, scrollbar to the end");
   Tap(150, 130);                     // a card: its detail window
   Shot("achievements, detail window");
   Tap(160, 220);                     // close
-  BottomUi_TouchDown(312, 106);      // back to the top
+  BottomUi_TouchDown(305, 108);      // back to the top
   BottomUi_TouchUp();
-  Tap(150, 106 + 2 * 34 + 10);       // the third card (missable, long title)
+  Tap(150, 108 + 2 * 34 + 10);       // the third card (missable, long title)
   Shot("achievements, detail of a locked one");
   Tap(160, 220);
-  Tap(150, 106 + 10);                // the first card (unlocked): its date
+  Tap(150, 108 + 10);                // the first card (unlocked): its date
   Shot("achievements, detail of an unlocked one");
   Tap(160, 220);
   g_preview_ra_toast = true;
   Shot("achievements, unlock notice");
   g_preview_ra_toast = false;
-  Tap(100, 70 + 5);                  // NOTICE: top
-  Tap(100 + 154, 70 + 5);            // SOUND: off
-  Tap(230, 95);                      // ORDER: next
+  Tap(80, 72 + 5);                   // NOTICE: top
+  Tap(80 + 150, 72 + 5);             // SOUND: off
+  Tap(230, 97);                      // ORDER: next
   Shot("achievements, settings changed");
   TapTab(kOptions);
-  OptTop();
-  Shot("options, the top: general and sound");
-  OptScreen();
-  Tap(kOptDisplayX, kOptScreenY);    // DISPLAY -> PIXEL PERFECT
-  Shot("options");
-  Tap(kOptAutoBombX, kOptPlayY);     // AUTO BOMB JUMP: OFF
-  BottomUi_TouchDown(160, 200), BottomUi_TouchMove(160, 140), BottomUi_TouchUp();   // dragged 60 px up
-  Shot("options, scrolled 60 px: auto bomb jump off, its description");
-  OptEnd();
-  Tap(kOptChargeX, kOptChargeEndY);  // REDUX, the PLAY group's last cell now: ON
-  Shot("options, the end: redux on, its description");
-  Tap(kOptChargeX, kOptChargeEndY);  // and back
-  Tap(kOptReduxHelpX, kOptChargeEndY);   // "?" beside REDUX: the window, each tab
+  Shot("menu");
+  MenuRow(kMenuItems);
+  Shot("menu, items window");
+  Tap(160, 220);                     // CLOSE
+  OptPage(kMenuScreen);
+  OptRow(kOptDisplay);               // DISPLAY -> PIXEL PERFECT
+  Shot("options, screen: display changed");
+  Tap(212, 34);                      // the arrow right of the name: SOUND
+  Shot("options, sound");
+  OptPage(kMenuControls);
+  OptRow(kOptAutoBomb);              // AUTO BOMB JUMP: OFF
+  Shot("options, controls: auto bomb jump off, its description");
+  OptRow(kOptAutoBomb);
+  OptPage(kMenuPlay);
+  OptRow(kOptRedux);
+  Shot("options, play: redux on, its description");
+  OptRow(kOptRedux);
+  OptRow(kOptReduxList);             // the window, each tab
   for (int t = 0; t < 4; t++) {
     char what[48];
     Tap(14 + t * 74 + 35, 46 + 8);
@@ -352,14 +357,8 @@ int main(int argc, char **argv) {
     Shot(what);
   }
   Tap(160, 222);                     // CLOSE
-  OptScreen();
-  Tap(kOptAutoBombX, kOptPlayY);
-  Tap(kOptHelpX, kOptPlayY);         // "?" beside CONTROLS: the window
-  Shot("controls window, English");
-  Tap(260, 220);                     // CLOSE
-  BottomUi_TouchDown(312, 203), BottomUi_TouchUp();   // the bar's bottom: the end of the list
-  Shot("options, the end (the bar)");
-  Tap(160, kOptResetY);              // RESET GAME
+  OptPage(kMenuGeneral);
+  OptRow(kOptReset);                 // RESET GAME
   Shot("options, reset window");
   Tap(216, 148);                     // cancel
   // The updater: its cell in every state, and the prompts over the tab.
@@ -368,40 +367,38 @@ int main(int argc, char **argv) {
   extern int g_preview_upd_progress;
   extern bool g_preview_upd_kept;
   extern const char *g_preview_upd_message;
-  // The half buttons: a tap changes each.
   // The sound's bars (#67): dragged along, then the sound switched off (the bars dimmed).
-  OptTop();
-  BottomUi_TouchDown(kOptVolumeBarX + kOptSliderW / 2, kOptSoundY), BottomUi_TouchMove(kOptVolumeBarX + kOptSliderW * 3 / 4, kOptSoundY), BottomUi_TouchUp();
-  BottomUi_TouchDown(kOptMusicBarX + kOptSliderW / 4, kOptSound2Y), BottomUi_TouchUp();
+  OptPage(kMenuSound);
+  BottomUi_TouchDown(kOptBarX + kOptBarW / 2, OptRowY(kOptVolume)), BottomUi_TouchMove(kOptBarX + kOptBarW * 3 / 4, OptRowY(kOptVolume)), BottomUi_TouchUp();
+  BottomUi_TouchDown(kOptBarX + kOptBarW / 4, OptRowY(kOptMusic)), BottomUi_TouchUp();
+  OptRow(kOptSfx);                   // on its name: only picked
   Shot("options, sound: volume 300 %, music 50 %, effects 100 %");
   if (g_ui.volume != 300 || g_ui.music_volume != 50 || g_ui.sfx_volume != 100) {
     fprintf(stderr, "sound bars: volume %d music %d effects %d\n", g_ui.volume, g_ui.music_volume, g_ui.sfx_volume);
     return 1;
   }
-  Tap(kOptAudioX, kOptSoundY);       // AUDIO: sound off
+  OptRow(kOptAudio);                 // AUDIO: sound off
   Shot("options, sound off: the bars dimmed");
+  OptRow(kOptAudio);
   g_ui.volume = 200, g_ui.music_volume = 100;
-  OptScreen();
-  Tap(kOptFpsX, kOptScreen2Y);       // FPS: top-left
-  Tap(kOptFpsX, kOptScreen2Y);       // top-right
-  Tap(kOptFramesX, kOptScreen2Y);    // FRAMES: LOCK 30
-  Tap(kOptViewX, kOptScreenY);       // VIEW: WIDE
-  Shot("options, half buttons changed (FPS corner, LOCK 30, WIDE)");
-  Tap(kOptFramesX, kOptScreen2Y);    // FRAMES: NO SKIP (the toast)
+  OptPage(kMenuScreen);
+  OptRow(kOptFps), OptRow(kOptFps);  // FPS: top-left, top-right
+  OptRow(kOptFrames);                // FRAMES: LOCK 30
+  OptRow(kOptView);                  // VIEW: WIDE
+  Shot("options, screen: FPS corner, LOCK 30, WIDE");
+  OptRow(kOptFrames);                // FRAMES: NO SKIP (the toast)
   Shot("options, NO SKIP toast");
-  Tap(kOptFramesX, kOptScreen2Y);    // FRAMES: AUTO again
-  Tap(kOptFpsX, kOptScreen2Y), Tap(kOptFpsX, kOptScreen2Y), Tap(kOptFpsX, kOptScreen2Y);   // FPS back to NO
-  Tap(kOptViewX, kOptScreenY);       // VIEW: back
-  OptTop();
-  Tap(kOptAudioX, kOptSoundY);       // AUDIO: sound on
-  OptEnd();
-  Tap(kOptChannelX, kOptUpdatesY);   // CHANNEL: + BETAS
-  Shot("options, the end: CHANNEL tapped");
-  Tap(kOptChannelX, kOptUpdatesY);   // CHANNEL: back
-  Tap(kOptNotesX, kOptUpdatesY);     // WHAT'S NEW before any check
+  OptRow(kOptFrames);                // FRAMES: AUTO again
+  OptRow(kOptFps), OptRow(kOptFps), OptRow(kOptFps);   // FPS back to NO
+  OptRow(kOptView);                  // VIEW: back
+  OptPage(kMenuGeneral);
+  OptRow(kOptChannel);               // CHANNEL: + BETAS
+  Shot("options, general: CHANNEL tapped");
+  OptRow(kOptChannel);               // CHANNEL: back
+  OptRow(kOptNotes);                 // WHAT'S NEW before any check
   Shot("what's new, nothing yet");
   Tap(160, 220);                     // CLOSE
-  Tap(kOptUpdatesX, kOptUpdatesY);   // UPDATES: check
+  OptRow(kOptUpdates);               // UPDATES: check
   if (g_preview_upd_state != UPD_CHECKING) { fprintf(stderr, "UPDATES did not start a check\n"); return 1; }
   Shot("options, checking for updates");
   g_preview_upd_state = UPD_UP_TO_DATE;
@@ -430,40 +427,48 @@ int main(int argc, char **argv) {
   Tap(160, 148);                     // OK
   Shot("options, update error");
   g_preview_upd_state = UPD_IDLE;
-  // Every other language: the player-facing tabs and the reset window. LANGUAGE is the
-  // last option cell (left column, fourth row) and cycles.
+  // Every other language: the player-facing tabs and the reset window. LANGUAGE cycles.
   for (int lang = 1; lang < UiLang_Count(); lang++) {
-    TapTab(kOptions);
-    OptTop();
-    Tap(kOptLanguageX, kOptGeneralY);   // LANGUAGE
+    OptPage(kMenuGeneral);
+    OptRow(kOptLanguage);
     if (g_ui_lang != lang) { fprintf(stderr, "LANGUAGE did not cycle\n"); return 1; }
     char what[64];
-    snprintf(what, sizeof(what), "options, the top: general and sound, %s", UiLang_Name(g_ui_lang));
+    snprintf(what, sizeof(what), "options, general, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    OptScreen();
-    Tap(kOptControlsX, kOptPlayY);   // CONTROLS: MODERN in one language, CLASSIC in the next
-    // The game marks the missile kind each frame of gameplay (modern_controls.c); here by hand.
-    g_rtl_hud_marked = ModernControls_On() ? 1 << kSmHudMissiles : 0;
-    Tap(kOptFramesX, kOptScreen2Y), Tap(kOptFramesX, kOptScreen2Y);   // FRAMES: LOCK 30, then NO SKIP: its toast
+    OptRow(kOptReset);               // RESET GAME
+    snprintf(what, sizeof(what), "options, reset window, %s", UiLang_Name(g_ui_lang));
+    Shot(what);
+    Tap(216, 148);                   // cancel
+    Tap(261, 224);
+    snprintf(what, sizeof(what), "menu, %s", UiLang_Name(g_ui_lang));
+    Shot(what);
+    OptPage(kMenuSound);
+    snprintf(what, sizeof(what), "options, sound, %s", UiLang_Name(g_ui_lang));
+    Shot(what);
+    OptPage(kMenuScreen);
+    snprintf(what, sizeof(what), "options, screen, %s", UiLang_Name(g_ui_lang));
+    Shot(what);
+    OptRow(kOptFrames), OptRow(kOptFrames);   // FRAMES: LOCK 30, then NO SKIP: its toast
     snprintf(what, sizeof(what), "options, frame skip off toast, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(kOptFramesX, kOptScreen2Y);  // FRAMES: AUTO again
-    OptEnd();
-    snprintf(what, sizeof(what), "options, the end, %s", UiLang_Name(g_ui_lang));
+    OptRow(kOptFrames);              // FRAMES: AUTO again
+    OptPage(kMenuPlay);
+    snprintf(what, sizeof(what), "options, play, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(kOptReduxHelpX, kOptChargeEndY);   // "?" beside REDUX: the window, each tab
+    OptRow(kOptReduxList);           // the window, each tab
     for (int t = 0; t < 4; t++) {
       Tap(14 + t * 74 + 35, 46 + 8);
       snprintf(what, sizeof(what), "redux window, tab %d, %s", t + 1, UiLang_Name(g_ui_lang));
       Shot(what);
     }
     Tap(160, 222);                   // CLOSE
-    Tap(160, kOptResetY);            // RESET GAME
-    snprintf(what, sizeof(what), "options, reset window, %s", UiLang_Name(g_ui_lang));
+    OptPage(kMenuControls);
+    OptRow(kOptScheme);              // CONTROLS: MODERN in one language, CLASSIC in the next
+    // The game marks the missile kind each frame of gameplay (modern_controls.c); here by hand.
+    g_rtl_hud_marked = ModernControls_On() ? 1 << kSmHudMissiles : 0;
+    snprintf(what, sizeof(what), "options, controls, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(216, 148);                   // cancel
-    OptScreen();
-    Tap(kOptHelpX, kOptPlayY);      // "?" beside CONTROLS: the window, both tabs
+    OptRow(kOptButtons);             // the window, both tabs
     snprintf(what, sizeof(what), "controls window, scheme in use, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     Tap(ModernControls_On() ? 150 + 5 : 230 + 5, 30 + 5);
@@ -479,6 +484,7 @@ int main(int argc, char **argv) {
     snprintf(what, sizeof(what), "cheats page help window, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     Tap(160, 222);                   // CLOSE
+    Tap(4 + kStatus * 34 + 15, 12);  // its own icon: the SAMUS page again
 #endif
     TapTab(kStates);
     snprintf(what, sizeof(what), "states, %s", UiLang_Name(g_ui_lang));
@@ -491,7 +497,7 @@ int main(int argc, char **argv) {
     snprintf(what, sizeof(what), "achievements, unlock notice, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     g_preview_ra_toast = false;
-    Tap(150, 106 + 2 * 34 + 10);
+    Tap(150, 108 + 2 * 34 + 10);
     snprintf(what, sizeof(what), "achievements, detail window, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     Tap(160, 220);

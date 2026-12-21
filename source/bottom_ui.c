@@ -747,8 +747,9 @@ static void DrawGameText(Surface s, int x, int y, int tall, uint32_t col, const 
     if (g < 0) continue;
     uint16_t px[64];
     SmMap_TilePixels((uint16_t)(0x0800 | g), px);
+    const int up = g < 0x30 ? tall : 0;   // the digits sit a row lower than the letters
     for (int i = 0; i < 64; i++)   // the letter is the light colour, over an opaque black
-      if ((px[i] & 31) + (px[i] >> 5 & 31) + (px[i] >> 10 & 31) > 36) UiFillRect(s, x + i % 8, y + i / 8 * tall, 1, tall, col);
+      if ((px[i] & 31) + (px[i] >> 5 & 31) + (px[i] >> 10 & 31) > 36) UiFillRect(s, x + i % 8, y + i / 8 * tall - up, 1, tall, col);
   }
 }
 
@@ -1346,8 +1347,9 @@ static void StatusTouch(int x, int y) {
 }
 
 // ---- The game-style pages' HUD and buttons ---------------------------------------
-// The MAP and SAMUS pages have the game's own HUD at the top instead of the tab bar, live and with its items tappable, and
-// the pause screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab, still with the old bar).
+// The MAP, SAMUS and MENU pages have the game's own HUD at the top instead of the tab bar, live and with its items tappable, and
+// the pause screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab, and the save states and
+// achievements it opens). The old tab bar is left on the DEBUG_TOOLS pages.
 enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
 static const uint8_t kHudBarX[kHudBarItems] = { 96, 132, 160, 188, 216 };   // by kSmHudMissiles + i, as kHudIcons
 static uint32_t g_hud_bar_key;
@@ -1466,7 +1468,8 @@ enum { g_status_tools = 0 };
 #endif
 
 static bool SamusPage(void) { return g_tab == TAB_STATUS && !g_status_tools; }
-static bool GamePage(void) { return g_tab == TAB_MAP || SamusPage(); }   // the pages with the game's HUD and its buttons
+static bool MenuTab(void) { return g_tab == TAB_OPTIONS || g_tab == TAB_STATES || g_tab == TAB_ACHIEVEMENTS; }   // MENU and what it opens
+static bool GamePage(void) { return g_tab == TAB_MAP || SamusPage() || MenuTab(); }   // the pages with the game's HUD and its buttons
 
 static int g_eq_sel;
 static struct { bool valid; int x, y, id, step; Rect r; uint32_t under[kSmSpriteMaxW * kSmSpriteMaxH]; } g_eq_cursor;
@@ -1700,9 +1703,9 @@ static void DrawSamus(Surface s) {
 // apart, and LOAD / SAVE OVER / DELETE, each with a second tap to confirm.
 
 enum {
-  kStListY0 = 46, kStListY1 = 238,
-  kStCardX = 6, kStCardW = 300, kStCardPitch = 34, kStCardH = 32,
-  kStBarX = 310, kStBarW = 4, kStBarHitX = 306,
+  kStListY0 = 60, kStListY1 = 198,
+  kStCardX = 12, kStCardW = 288, kStCardPitch = 34, kStCardH = 32,
+  kStBarX = 304, kStBarW = 4, kStBarHitX = 300,
   kStDragSlop = 6,
   kStListMax = 512,   // shown; the rest are older ones (the count says how many there are)
 };
@@ -1750,7 +1753,8 @@ static void StScrollToBar(int y) {
   StClampScroll();
 }
 
-static Rect StNewRect(void) { return (Rect){ 232, 27, 80, 15 }; }
+static Rect StNewRect(void) { return (Rect){ 12, 43, 296, 15 }; }
+static int g_st_sel;   // picked with the buttons: 0 is NEW, then the cards
 
 // The state's own numbers from the game's RAM, for the file next to it.
 static void CurrentStateInfo(StateInfo *si, int id, int mark) {
@@ -1770,8 +1774,9 @@ static void CurrentStateInfo(StateInfo *si, int id, int mark) {
 
 static void DrawStateCard(Surface s, int y, const StateInfo *si) {
   const int x = kStCardX;
-  UiFillRect(s, x, y, kStCardW, kStCardH, RGB(35, 45, 65));
-  UiFillRect(s, x + 1, y + 1, kStCardW - 2, kStCardH - 2, RGB(18, 22, 34));
+  const bool picked = g_start_paused && g_st_sel == 1 + (int)(si - g_states);
+  UiFillRect(s, x, y, kStCardW, kStCardH, picked ? RGB(255, 181, 0) : RGB(82, 81, 82));
+  UiFillRect(s, x + 1, y + 1, kStCardW - 2, kStCardH - 2, picked ? RGB(64, 40, 0) : RGB(0, 0, 0));
   UiFillRect(s, x + 1, y + 1, 6, kStCardH - 2, kMarkColors[si->mark]);
   UiDrawTextf(s, x + 14, y + 6, COL_TEXT, "%d", g_states_total - (int)(si - g_states));
   if (!si->has_info) {
@@ -1788,10 +1793,28 @@ static void DrawStateCard(Surface s, int y, const StateInfo *si) {
 }
 
 static void DrawStates(Surface s) {
-  char buf[48];
-  snprintf(buf, sizeof(buf), "%s: %d", Tr(kStrSaveStates), g_states_total);
-  UiDrawText(s, 8, 31, 1, COL_TITLE, buf);
-  UiDrawBoxLabel(s, StNewRect(), RGB(24, 60, 34), RGB(70, 150, 90), RGB(200, 235, 220), Pressed(StNewRect()), Tr(kStrNewState));
+  DrawMapFrame(s, GameTextOr(Tr(kStrSaveStates), "SAVE STATES"), false);
+  DrawMapGrid(s, 0, 0);
+  {   // how many, on the frame's bottom edge
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%d", g_states_total);
+    UiFillRect(s, 16, MAP_VIEW_Y1, 8 + GameTextWidth(buf), 8, RGB(0, 0, 0));
+    DrawGameText(s, 20, MAP_VIEW_Y1, 1, RGB(255, 255, 255), buf);
+  }
+  {
+    const Rect r = StNewRect();
+    const bool lit = !g_start_paused || g_st_sel == 0;
+    const uint32_t ink = lit ? RGB(0, 0, 0) : RGB(66, 66, 66);
+    UiFillRect(s, r.x, r.y, r.w, r.h, lit ? RGB(152, 112, 200) : RGB(110, 110, 110));
+    UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, Pressed(r) ? RGB(255, 255, 255) : lit ? RGB(255, 181, 0) : RGB(145, 145, 145));
+    const char *t = Tr(kStrNewState);   // "+ NEW": the ROM has no plus
+    if (!strncmp(t, "+ ", 2)) t += 2;
+    t = GameTextOr(t, "NEW");
+    const int x = SCREEN_W / 2 - GameTextWidth(t) / 2;
+    UiFillRect(s, x - 14, r.y + 6, 8, 2, ink);
+    UiFillRect(s, x - 11, r.y + 3, 2, 8, ink);
+    DrawGameText(s, x, r.y + 4, 1, ink, t);
+  }
   if (!g_states_n) {
     UiDrawTextCentered(s, SCREEN_W / 2, 120, COL_DIM, Tr(kStrStatesNone));
     return;
@@ -1810,15 +1833,27 @@ static void DrawStates(Surface s) {
     const int track = kStListY1 - kStListY0;
     int thumb = track * track / (track + max);
     if (thumb < 16) thumb = 16;
-    UiFillRect(s, kStBarX, kStListY0, kStBarW, track, RGB(60, 24, 36));
-    UiFillRect(s, kStBarX, kStListY0 + g_st_scroll * (track - thumb) / max, kStBarW, thumb, RGB(80, 160, 240));
+    UiFillRect(s, kStBarX, kStListY0, kStBarW, track, RGB(48, 48, 48));
+    UiFillRect(s, kStBarX, kStListY0 + g_st_scroll * (track - thumb) / max, kStBarW, thumb, RGB(255, 181, 0));
   }
+}
+
+static void NewState(void) {
+  g_ui.save_slot = States_NextId();
+  g_ui.req_save_state = true;
+}
+
+// Opens the card `i` (MODAL_STATE).
+static void OpenState(int i) {
+  g_st_detail = g_states[i];
+  g_st_shot_ok = States_ReadShot(g_st_detail.id, g_st_shot);
+  g_arm_state = -1;
+  g_modal = MODAL_STATE;
 }
 
 static void StatesTouch(int x, int y) {
   if (UiIn(StNewRect(), x, y)) {
-    g_ui.save_slot = States_NextId();
-    g_ui.req_save_state = true;
+    NewState();
   } else if (y >= kStListY0 && y < kStListY1 && g_states_n) {
     // A card opens on release, and only if the touch never became a drag.
     g_st_touch.active = true;
@@ -1852,10 +1887,8 @@ static void StatesTouchUp(void) {
   const int at = g_st_touch.start_y - kStListY0 + g_st_scroll;
   const int i = at / kStCardPitch;
   if (i >= 0 && i < g_states_n && at % kStCardPitch < kStCardH) {
-    g_st_detail = g_states[i];
-    g_st_shot_ok = States_ReadShot(g_st_detail.id, g_st_shot);
-    g_arm_state = -1;
-    g_modal = MODAL_STATE;
+    g_st_sel = i + 1;
+    OpenState(i);
   }
 }
 
@@ -1868,7 +1901,7 @@ static bool StArmed(int action) { return g_arm_state == g_st_detail.id && g_arm_
 static void DrawStateDetail(Surface s) {
   const StateInfo *si = &g_st_detail;
   UiFillRect(s, 6, 26, 308, 210, COL_TITLE);
-  UiFillRect(s, 8, 28, 304, 206, RGB(8, 11, 20));
+  UiFillRect(s, 8, 28, 304, 206, COL_MODAL);
   UiDrawTextf(s, 16, 33, COL_TITLE, "%d", StPosition(si->id));
   if (si->has_info) {
     const time_t t = (time_t)si->saved_at;
@@ -2007,207 +2040,114 @@ void BottomUi_GameReset(void) {
   Toast(Tr(kStrGameReset));
 }
 
-// ---- Options tab ----------------------------------------------------------------
-// The settings grouped by what they are about, each group under its title and a line, in a list
-// that scrolls (dragging it or its bar, like the save states). In a group the cells flow in rows
-// of four half buttons; a full one takes two halves of one column. A cell shows its setting and
-// its value, a tap (on release, if the touch did not scroll) changes it.
-//
-//   GENERAL   LANGUAGE | SPOILERS
-//   SOUND     AUDIO                VOLUME (a bar to drag)
-//             MUSIC (a bar)        EFFECTS (a bar)
-//   SCREEN    IMAGE | VIEW         HUD
-//             FPS | FRAMES         HUD SPREAD (a bar to drag)
-//   PLAY      CONTROLS [?]         AUTO BOMB JUMP
-//             CHARGE PULLS DROPS   AUTO RUN
-//             HEAVY PHYSICS
-//   UPDATES   UPDATE | CHANNEL     UPDATES | WHAT'S NEW
-//             RESET GAME (the whole width), then the version
+// ---- The MENU page ----------------------------------------------------------------
+// The OPTIONS tab in the pause screen's frame: a list of orange rows, each opening a page of settings (its name in the
+// frame, the arrows beside it change the page), another tab or a window. A tap on a setting picks and changes it, and the
+// bottom of the frame says what the one picked does. MENU at the bottom of the screen goes back to the list. With the game
+// held by START the D-pad picks and changes them (PadMenu).
 
 typedef enum {
   OPT_PACING, OPT_AUDIO, OPT_FPS, OPT_LANGUAGE, OPT_DISPLAY, OPT_WIDE, OPT_AUTO_UPDATE, OPT_CHANNEL,
-  OPT_UPDATES, OPT_HUD, OPT_NOTES, OPT_SPOILERS, OPT_CONTROLS, OPT_AUTO_BOMB, OPT_CHARGE_PULL, OPT_AUTO_RUN, OPT_HUD_SPREAD, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
+  OPT_UPDATES, OPT_HUD, OPT_NOTES, OPT_SPOILERS, OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_CHARGE_PULL, OPT_AUTO_RUN,
+  OPT_HUD_SPREAD, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_REDUX_LIST, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
 } OptCell;
 
-enum {
-  kOptY0 = 26, kOptY1 = 204,                  // the list's part of the screen; under it the setting's description
-  kOptInfoY = 206, kOptInfoLines = 3, kOptInfoChars = 51,
-  kOptX = 6, kOptColW = 148, kOptGap = 4,      // two columns of 148 px, 4 apart: up to x 306
-  kOptHalfW = (kOptColW - kOptGap) / 2,
-  kOptRowH = 30, kOptPitch = 34, kOptHeadH = 16,
-  kOptSpeakerW = 34,
-  kOptBarX = 310, kOptBarW = 4, kOptBarHitX = 306, kOptDragSlop = 6,
-  kOptInfoH = 26,                              // the version's two lines under RESET GAME
+// Each setting's name (kStrCount: FPS, the same in every language) and what it does.
+static const struct { UiStr label, info; } kOpts[OPT_COUNT] = {
+  [OPT_PACING] = { kStrPacing, kStrOptInfoPacing }, [OPT_AUDIO] = { kStrAudio, kStrOptInfoAudio },
+  [OPT_FPS] = { kStrCount, kStrOptInfoFps }, [OPT_LANGUAGE] = { kStrLanguage, kStrOptInfoLanguage },
+  [OPT_DISPLAY] = { kStrDisplay, kStrOptInfoDisplay }, [OPT_WIDE] = { kStrView, kStrOptInfoView },
+  [OPT_AUTO_UPDATE] = { kStrUpdate, kStrOptInfoAutoUpdate }, [OPT_CHANNEL] = { kStrChannel, kStrOptInfoChannel },
+  [OPT_UPDATES] = { kStrUpdsLabel, kStrOptInfoUpdates }, [OPT_HUD] = { kStrHud, kStrOptInfoHud },
+  [OPT_NOTES] = { kStrWhatsNew, kStrOptInfoNotes }, [OPT_SPOILERS] = { kStrSpoilers, kStrOptInfoSpoilers },
+  [OPT_CONTROLS] = { kStrControls, kStrOptInfoControls }, [OPT_BUTTONS] = { kStrOptButtons, kStrOptInfoHelp },
+  [OPT_AUTO_BOMB] = { kStrAutoBomb, kStrOptInfoAutoBomb }, [OPT_CHARGE_PULL] = { kStrChargePull, kStrOptInfoChargePull },
+  [OPT_AUTO_RUN] = { kStrAutoRun, kStrOptInfoAutoRun }, [OPT_HUD_SPREAD] = { kStrHudSpread, kStrOptInfoHudSpread },
+  [OPT_HEAVY] = { kStrHeavy, kStrOptInfoHeavy }, [OPT_AIR_SPIN] = { kStrAirSpin, kStrOptInfoAirSpin },
+  [OPT_AUTO_SPACE] = { kStrAutoSpace, kStrOptInfoAutoSpace }, [OPT_REDUX] = { kStrRedux, kStrOptInfoRedux },
+  [OPT_REDUX_LIST] = { kStrOptReduxList, kStrOptInfoRedux }, [OPT_VOLUME] = { kStrVolume, kStrOptInfoVolume },
+  [OPT_MUSIC] = { kStrMusic, kStrOptInfoMusic }, [OPT_SFX] = { kStrSfx, kStrOptInfoSfx },
+  [OPT_RESET] = { kStrResetGame, kStrOptInfoReset },
 };
 
-// The groups in order: a title (kStrCount: just the line), then its cells (half or full width). RESET
-// GAME, the whole width, is the last one.
-typedef struct { OptCell cell; bool full; } OptItem;
-static const struct { UiStr title; OptItem items[8]; int n; } kOptGroups[] = {
-  { kStrOptGeneral, { { OPT_LANGUAGE, false }, { OPT_SPOILERS, false } }, 2 },
-  { kStrOptSound, { { OPT_AUDIO, true }, { OPT_VOLUME, true }, { OPT_MUSIC, true }, { OPT_SFX, true } }, 4 },
-  { kStrOptScreen, { { OPT_DISPLAY, false }, { OPT_WIDE, false }, { OPT_HUD, true }, { OPT_FPS, false }, { OPT_PACING, false }, { OPT_HUD_SPREAD, true } }, 6 },
-  { kStrOptPlay, { { OPT_CONTROLS, true }, { OPT_AUTO_BOMB, true }, { OPT_CHARGE_PULL, true }, { OPT_AUTO_RUN, true }, { OPT_HEAVY, true }, { OPT_AIR_SPIN, true }, { OPT_AUTO_SPACE, true }, { OPT_REDUX, true } }, 8 },
-  { kStrOptUpdates, { { OPT_AUTO_UPDATE, false }, { OPT_CHANNEL, false }, { OPT_UPDATES, false }, { OPT_NOTES, false } }, 4 },
-  { kStrCount, { { OPT_RESET, true } }, 1 },   // a line only
+enum { kPageControls, kPagePlay, kPageScreen, kPageSound, kPageGeneral, kMenuPages, kMenuRoot = -1 };
+static const struct { UiStr title; const char *en; int n; uint8_t opt[7]; } kPages[kMenuPages] = {
+  [kPageControls] = { kStrControls, "CONTROLS", 6, { OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_AUTO_RUN, OPT_AIR_SPIN, OPT_AUTO_SPACE } },
+  [kPagePlay] = { kStrOptPlay, "PLAY", 4, { OPT_CHARGE_PULL, OPT_HEAVY, OPT_REDUX, OPT_REDUX_LIST } },
+  [kPageScreen] = { kStrOptScreen, "SCREEN", 6, { OPT_DISPLAY, OPT_WIDE, OPT_HUD_SPREAD, OPT_HUD, OPT_FPS, OPT_PACING } },
+  [kPageSound] = { kStrOptSound, "SOUND", 4, { OPT_AUDIO, OPT_VOLUME, OPT_MUSIC, OPT_SFX } },
+  [kPageGeneral] = { kStrOptGeneral, "GENERAL", 7, { OPT_LANGUAGE, OPT_SPOILERS, OPT_AUTO_UPDATE, OPT_CHANNEL, OPT_UPDATES, OPT_NOTES, OPT_RESET } },
 };
-enum { kOptGroupCount = sizeof(kOptGroups) / sizeof(kOptGroups[0]) };
 
-static int g_opt_scroll;
-// The cell last tapped, whose description the bottom of the tab shows (kOptHelpInfo: the "?"; -1 none yet).
-enum { kOptHelpInfo = OPT_COUNT };
-static int g_opt_info = -1;
-static const UiStr kOptInfo[OPT_COUNT + 1] = {
-  [OPT_PACING] = kStrOptInfoPacing, [OPT_AUDIO] = kStrOptInfoAudio, [OPT_FPS] = kStrOptInfoFps,
-  [OPT_LANGUAGE] = kStrOptInfoLanguage, [OPT_DISPLAY] = kStrOptInfoDisplay, [OPT_WIDE] = kStrOptInfoView,
-  [OPT_AUTO_UPDATE] = kStrOptInfoAutoUpdate, [OPT_CHANNEL] = kStrOptInfoChannel, [OPT_UPDATES] = kStrOptInfoUpdates,
-  [OPT_HUD] = kStrOptInfoHud, [OPT_NOTES] = kStrOptInfoNotes, [OPT_SPOILERS] = kStrOptInfoSpoilers,
-  [OPT_CONTROLS] = kStrOptInfoControls, [OPT_AUTO_BOMB] = kStrOptInfoAutoBomb, [OPT_CHARGE_PULL] = kStrOptInfoChargePull, [OPT_AUTO_RUN] = kStrOptInfoAutoRun,
-  [OPT_HUD_SPREAD] = kStrOptInfoHudSpread, [OPT_HEAVY] = kStrOptInfoHeavy, [OPT_AIR_SPIN] = kStrOptInfoAirSpin, [OPT_AUTO_SPACE] = kStrOptInfoAutoSpace, [OPT_REDUX] = kStrOptInfoRedux,
-  [OPT_VOLUME] = kStrOptInfoVolume, [OPT_MUSIC] = kStrOptInfoMusic, [OPT_SFX] = kStrOptInfoSfx,
-  [OPT_RESET] = kStrOptInfoReset, [kOptHelpInfo] = kStrOptInfoHelp,
+// The list: each row opens one of those pages, a tab or the items window.
+enum { kMenuStates = -2, kMenuAchievements = -3, kMenuItems = -4 };
+static const struct { UiStr label; const char *en; int page; } kMenu[] = {
+  { kStrSaveStates, "SAVE STATES", kMenuStates }, { kStrControls, "CONTROLS", kPageControls }, { kStrOptPlay, "PLAY", kPagePlay },
+  { kStrOptScreen, "SCREEN", kPageScreen }, { kStrOptSound, "SOUND", kPageSound }, { kStrRaAchievements, "ACHIEVEMENTS", kMenuAchievements },
+  { kStrItems, "ITEMS", kMenuItems }, { kStrOptGeneral, "GENERAL", kPageGeneral },
 };
-// slider: the kOptSliders cell the touch went down on (-1 none); sliding: it moved sideways and drags the value.
-static struct { bool active, dragging, bar, sliding; int slider; int start_x, start_y, last_y; } g_opt_touch;
+enum { kMenuCount = sizeof(kMenu) / sizeof(kMenu[0]) };
 
-// Where everything is, in the list's own coordinates (y 0 at its top): each cell, each group's title
-// row, and the list's height.
-static Rect g_opt_cell[OPT_COUNT];
-static int g_opt_head_y[kOptGroupCount], g_opt_height;
+static int g_menu_page = kMenuRoot;
+static int g_menu_sel, g_page_sel;   // the row picked in the list, and in the page open
+static int g_menu_slider = -1;       // the setting whose bar the touch drags
 
-static void OptLayout(void) {
-  int y = 2;
-  for (int g = 0; g < kOptGroupCount; g++) {
-    g_opt_head_y[g] = y;
-    y += kOptHeadH;
-    int half = 0;   // of the row's four
-    for (int i = 0; i < kOptGroups[g].n; i++) {
-      const OptItem it = kOptGroups[g].items[i];
-      if (it.cell == OPT_RESET) {   // the whole width, in a row of its own
-        if (half) y += kOptPitch, half = 0;
-        g_opt_cell[it.cell] = (Rect){ kOptX, y, 2 * kOptColW + kOptGap, kOptRowH };
-        y += kOptPitch;
-        continue;
-      }
-      if (it.full && (half & 1)) half++;   // a full one starts a column
-      if (half >= 4) y += kOptPitch, half = 0;
-      const int col = half / 2, sub = half & 1;
-      g_opt_cell[it.cell] = it.full ? (Rect){ kOptX + col * (kOptColW + kOptGap), y, kOptColW, kOptRowH }
-                                    : (Rect){ kOptX + col * (kOptColW + kOptGap) + sub * (kOptHalfW + kOptGap), y, kOptHalfW, kOptRowH };
-      half += it.full ? 2 : 1;
-    }
-    if (half) y += kOptPitch;
-    y += 2;
-  }
-  g_opt_height = y + kOptInfoH;
+static Rect MenuRowRect(int i) { return (Rect){ 44, 43 + i * 19, 232, 18 }; }
+static Rect OptRowRect(int i) { return (Rect){ 12, 43 + i * 16, 296, 15 }; }
+enum { kOptInfoY = 161, kOptInfoLines = 3, kOptInfoChars = 48 };
+#if DEBUG_TOOLS
+static Rect MenuDebugRect(void) { return (Rect){ 248, 198, 60, 12 }; }
+#endif
+
+#define COL_GAME_ON   RGB(255, 181, 0)      // the pause screen's button lit
+#define COL_GAME_EDGE RGB(82, 81, 82)
+#define COL_GAME_DIM  RGB(145, 145, 145)
+
+// A text in the ROM's letters, or in the interface's font when they cannot write it.
+static bool GameWritable(const char *t) { return GameTextOr(t, NULL) != NULL; }
+static int MenuTextWidth(const char *t) { return GameWritable(t) ? GameTextWidth(t) : UiTextWidth(t, 1); }
+static void DrawMenuText(Surface s, int x, int y, uint32_t col, const char *t) {
+  if (GameWritable(t)) DrawGameText(s, x, y, 1, col, t);
+  else UiDrawText(s, x, y, 1, col, t);
 }
 
-static int OptMaxScroll(void) {
-  OptLayout();
-  const int view = kOptY1 - kOptY0;
-  return g_opt_height > view ? g_opt_height - view : 0;
+static void DrawMenuBall(Surface s, int x, int y) {
+  UiFillRect(s, x + 1, y, 4, 6, RGB(200, 0, 0));
+  UiFillRect(s, x, y + 1, 6, 4, RGB(200, 0, 0));
+  UiFillRect(s, x + 1, y + 1, 2, 2, RGB(255, 190, 190));
 }
 
-static void OptClampScroll(void) {
-  const int max = OptMaxScroll();
-  if (g_opt_scroll > max) g_opt_scroll = max;
-  if (g_opt_scroll < 0) g_opt_scroll = 0;
+// A page's row: lit when picked, with the value at its right end.
+static void DrawMenuRow(Surface s, Rect r, bool picked, const char *label, const char *value, uint32_t value_col) {
+  UiFillRect(s, r.x, r.y, r.w, r.h, picked ? RGB(152, 112, 200) : COL_GAME_EDGE);
+  UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, picked ? COL_GAME_ON : RGB(0, 0, 0));
+  if (picked) DrawMenuBall(s, r.x + 5, r.y + 5);
+  DrawMenuText(s, r.x + 15, r.y + 4, picked ? RGB(0, 0, 0) : RGB(255, 255, 255), label);
+  if (value) DrawMenuText(s, r.x + r.w - 7 - MenuTextWidth(value), r.y + 4, picked ? RGB(0, 0, 0) : value_col, value);
 }
 
-static void OptScrollToBar(int y) {
-  g_opt_scroll = (y - kOptY0) * OptMaxScroll() / (kOptY1 - kOptY0);
-  OptClampScroll();
-}
-
-// A cell on the screen, as it is scrolled now.
-static Rect OptRect(OptCell c) {
-  const Rect r = g_opt_cell[c];
-  return (Rect){ r.x, kOptY0 + r.y - g_opt_scroll, r.w, r.h };
-}
-// The "?" at the end of CONTROLS: the window with both schemes' buttons.
-static Rect ControlsHelpRect(void) {
-  const Rect r = OptRect(OPT_CONTROLS);
-  return (Rect){ r.x + r.w - kOptSpeakerW, r.y, kOptSpeakerW, r.h };
-}
-static Rect ControlsCellRect(void) {
-  const Rect r = OptRect(OPT_CONTROLS);
-  return (Rect){ r.x, r.y, r.w - kOptSpeakerW - 2, r.h };
-}
-
-// The "?" at the end of REDUX: the window with every change the option makes (MODAL_REDUX_HELP).
-static Rect ReduxHelpRect(void) {
-  const Rect r = OptRect(OPT_REDUX);
-  return (Rect){ r.x + r.w - kOptSpeakerW, r.y, kOptSpeakerW, r.h };
-}
-static Rect ReduxCellRect(void) {
-  const Rect r = OptRect(OPT_REDUX);
-  return (Rect){ r.x, r.y, r.w - kOptSpeakerW - 2, r.h };
-}
-
-static void DrawOptCell(Surface s, Rect r, const char *label, const char *value, uint32_t value_col) {
-  UiDrawBox(s, r, RGB(24, 32, 50), RGB(50, 80, 130), Pressed(r));
-  UiDrawText(s, r.x + 6, r.y + 5, 1, COL_TEXT, label);
-  UiDrawText(s, r.x + 6, r.y + 17, 1, value_col, value);
-}
-
-// A loudspeaker, 16x12 around (cx, cy): waves when the sound is on, a red cross when it is off.
-static void DrawSpeaker(Surface s, int cx, int cy, bool on, uint32_t ink) {
-  UiFillRect(s, cx - 8, cy - 2, 4, 5, ink);                       // the box
-  for (int i = 0; i < 4; i++) UiFillRect(s, cx - 4 + i, cy - 2 - i, 1, 5 + 2 * i, ink);   // the cone
-  if (on) {
-    UiFillRect(s, cx + 2, cy - 2, 1, 5, ink);
-    UiFillRect(s, cx + 3, cy - 3, 1, 1, ink), UiFillRect(s, cx + 3, cy + 3, 1, 1, ink);
-    UiFillRect(s, cx + 5, cy - 4, 1, 9, ink);
-  } else {
-    for (int i = 0; i < 7; i++) {
-      UiFillRect(s, cx + 1 + i, cy - 3 + i, 2, 1, COL_BAD);
-      UiFillRect(s, cx + 1 + i, cy + 3 - i, 2, 1, COL_BAD);
-    }
-  }
-}
-
-// The FPS counter's corner: a small screen with a block in the corner, or NO.
-static void DrawFpsCornerIcon(Surface s, Rect r, int corner) {
-  const int x = r.x + 6, y = r.y + 16;
-  if (!corner) {
-    UiDrawText(s, x, y + 1, 1, COL_DIM, Tr(kStrNo));
-    return;
-  }
-  UiFrameRect(s, x, y, 22, 11, RGB(110, 130, 170));
+// The FPS counter's corner: a small screen with a block in the corner. Its right end at `x`.
+static void DrawFpsCornerIcon(Surface s, int x, int y, int corner, bool picked) {
+  x -= 22;
+  UiFrameRect(s, x, y, 22, 11, picked ? RGB(0, 0, 0) : COL_GAME_DIM);
   const int bx = corner == 2 || corner == 4 ? x + 22 - 9 : x + 1, by = corner >= 3 ? y + 11 - 5 : y + 1;
-  UiFillRect(s, bx, by, 8, 4, COL_GOOD);
+  UiFillRect(s, bx, by, 8, 4, picked ? RGB(0, 0, 0) : COL_GAME_ON);
 }
 
 static int DrawWrapped(Surface s, int x, int y, int chars, int lines, uint32_t col, const char *text);
 
-// A group's title, with a line from it to the list's right edge (only the line without a title).
-static void DrawOptHead(Surface s, int y, const char *title) {
-  if (title) UiDrawText(s, kOptX + 2, y + 4, 1, COL_ACCENT, title);
-  const int x = title ? kOptX + 2 + UiTextWidth(title, 1) + 6 : kOptX;
-  UiFillRect(s, x, y + 7, kOptX + 2 * kOptColW + kOptGap - x, 1, RGB(50, 80, 130));
-}
-
-// The cells whose value is a bar to drag: HUD SPREAD (#63) and the sound's volumes (#67). A touch on one
-// moves the value along its bar (sideways), never the list.
-typedef struct { OptCell cell; UiStr label; int *value; int max, step; } OptSlider;
+// The settings whose value is a bar to drag: HUD SPREAD (#63) and the sound's volumes (#67).
+typedef struct { OptCell cell; int *value; int max, step; } OptSlider;
 static const OptSlider kOptSliders[] = {
-  { OPT_HUD_SPREAD, kStrHudSpread, &g_ui.hud_spread, 100, 5 },
-  { OPT_VOLUME, kStrVolume, &g_ui.volume, kAudioVolumeMax, 10 },
-  { OPT_MUSIC, kStrMusic, &g_ui.music_volume, kAudioMixMax, 10 },
-  { OPT_SFX, kStrSfx, &g_ui.sfx_volume, kAudioMixMax, 10 },
+  { OPT_HUD_SPREAD, &g_ui.hud_spread, 100, 5 },
+  { OPT_VOLUME, &g_ui.volume, kAudioVolumeMax, 10 },
+  { OPT_MUSIC, &g_ui.music_volume, kAudioMixMax, 10 },
+  { OPT_SFX, &g_ui.sfx_volume, kAudioMixMax, 10 },
 };
-enum { kOptSliderCount = sizeof(kOptSliders) / sizeof(kOptSliders[0]) };
-
-// A slider's bar: the columns a touch moves the value along, 0 at the left end.
-static Rect SliderBarRect(const OptSlider *sl) {
-  const Rect r = OptRect(sl->cell);
-  return (Rect){ r.x + 8, r.y + 19, r.w - 16 - 30, 5 };
-}
-
-static int SliderAt(const OptSlider *sl, int x) {
-  const Rect b = SliderBarRect(sl);
-  const int v = (x - b.x) * sl->max / (b.w - 1);
-  return v < 0 ? 0 : v > sl->max ? sl->max : (v + sl->step / 2) / sl->step * sl->step;
+static const OptSlider *SliderOf(int opt) {
+  for (size_t i = 0; i < sizeof(kOptSliders) / sizeof(kOptSliders[0]); i++)
+    if ((int)kOptSliders[i].cell == opt) return &kOptSliders[i];
+  return NULL;
 }
 
 // Whether a slider applies now: HUD SPREAD is for WIDE, the volumes for when the sound is on.
@@ -2215,240 +2155,244 @@ static bool SliderLive(const OptSlider *sl) {
   return sl->cell == OPT_HUD_SPREAD ? g_ui.wide : g_ui.audio_on;
 }
 
-// The label, a bar with its knob and the value, dimmed while it does not apply.
-static void DrawSliderCell(Surface s, const OptSlider *sl) {
-  const Rect r = OptRect(sl->cell), b = SliderBarRect(sl);
-  const bool on = SliderLive(sl);
-  UiDrawBox(s, r, RGB(24, 32, 50), RGB(50, 80, 130), false);
-  UiDrawText(s, r.x + 6, r.y + 5, 1, on ? COL_TEXT : COL_DIM, Tr(sl->label));
-  const int fill = (b.w - 1) * *sl->value / sl->max;
-  UiFillRect(s, b.x, b.y + 1, b.w, b.h - 2, RGB(50, 60, 85));
-  UiFillRect(s, b.x, b.y + 1, fill, b.h - 2, on ? COL_GOOD : COL_DIM);
-  if (sl->max > 100) {   // a tick at 100 %, the original's level
-    const int t = b.x + (b.w - 1) * 100 / sl->max;
-    UiFillRect(s, t, b.y - 1, 1, b.h + 2, on ? COL_TEXT : COL_DIM);
-  }
-  UiFillRect(s, b.x + fill - 2, b.y - 2, 5, b.h + 4, on ? COL_TEXT : COL_DIM);
-  char buf[8];
-  snprintf(buf, sizeof(buf), "%d%%", *sl->value);
-  UiDrawText(s, r.x + r.w - 6 - UiTextWidth(buf, 1), r.y + 17, 1, on ? COL_GOOD : COL_DIM, buf);
+// A slider's bar in its row, 0 at the left end; a long name takes some of it.
+static Rect SliderBarRect(Rect row, const OptSlider *sl) {
+  const int name = row.x + 15 + MenuTextWidth(Tr(kOpts[sl->cell].label)) + 10, x = name > 150 ? name : 150;
+  return (Rect){ x, row.y + 5, 262 - x, 5 };
 }
 
-static void DrawOnOffCell(Surface s, OptCell c, UiStr label, bool on) {
-  DrawOptCell(s, OptRect(c), Tr(label), Tr(on ? kStrOn : kStrOff), on ? COL_GOOD : COL_DIM);
+static int SliderAt(Rect bar, const OptSlider *sl, int x) {
+  const int v = (x - bar.x) * sl->max / (bar.w - 1);
+  return v < 0 ? 0 : v > sl->max ? sl->max : (v + sl->step / 2) / sl->step * sl->step;
+}
+
+static void DrawSliderRow(Surface s, Rect r, bool picked, const OptSlider *sl) {
+  const bool on = SliderLive(sl);
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d%%", *sl->value);
+  DrawMenuRow(s, r, picked, Tr(kOpts[sl->cell].label), buf, on ? COL_GAME_ON : COL_GAME_DIM);
+  const Rect b = SliderBarRect(r, sl);
+  const uint32_t ink = picked ? RGB(0, 0, 0) : on ? COL_GAME_ON : COL_GAME_DIM;
+  const int fill = (b.w - 1) * *sl->value / sl->max;
+  UiFillRect(s, b.x, b.y + 1, b.w, b.h - 2, picked ? RGB(176, 120, 0) : COL_GAME_EDGE);
+  UiFillRect(s, b.x, b.y + 1, fill, b.h - 2, ink);
+  if (sl->max > 100) UiFillRect(s, b.x + (b.w - 1) * 100 / sl->max, b.y - 1, 1, b.h + 2, ink);   // 100 %, the original's level
+  UiFillRect(s, b.x + fill - 2, b.y - 2, 5, b.h + 4, picked ? RGB(0, 0, 0) : on ? RGB(255, 255, 255) : COL_GAME_DIM);
+}
+
+// A setting's value as its row shows it (NULL: none), and whether it is off or waiting (dimmed) in *dim.
+static const char *OptValue(int opt, bool *dim) {
+  static const UiStr kPaceNames[kPaceCount] = { kStrAuto, kStrPaceLock, kStrPaceNoSkip };
+  bool on;
+  switch (opt) {
+  case OPT_PACING: return Tr(kPaceNames[g_ui.pacing]);
+  case OPT_LANGUAGE: return UiLang_Name(g_ui_lang);
+  case OPT_DISPLAY: return Tr(g_ui.pixel_perfect ? kStrPixelP : kStrScaled);
+  case OPT_WIDE: *dim = !g_ui.wide; return Tr(g_ui.wide ? kStrViewWide : kStrViewOriginal);
+  case OPT_HUD: *dim = !g_ui.hud_auto_hide; return Tr(g_ui.hud_auto_hide ? kStrHudHidden : kStrHudShown);
+  case OPT_CONTROLS: return Tr(ModernControls_On() ? kStrModern : kStrClassic);
+  case OPT_AUTO_UPDATE: *dim = !g_ui.auto_update; return Tr(g_ui.auto_update ? kStrAuto : kStrNo);
+  case OPT_CHANNEL: return Tr(g_ui.update_beta ? kStrChanBeta : kStrChanStable);
+  case OPT_NOTES: *dim = true; return Updater_RemoteTag();
+  case OPT_UPDATES:
+    switch (Updater_State()) {
+    case UPD_CHECKING: *dim = true; return Tr(kStrUpdsChecking);
+    case UPD_UP_TO_DATE: return Tr(kStrUpdUpToDate);
+    case UPD_AVAILABLE: return Tr(kStrUpdsNew);
+    case UPD_DOWNLOADING: *dim = true; return Tr(kStrUpdsInstalling);
+    case UPD_INSTALLED: return Tr(kStrUpdsRestart);
+    case UPD_ERROR: return Tr(kStrUpdsError);
+    default: *dim = true; return Tr(kStrUpdsCheck);
+    }
+  case OPT_BUTTONS: case OPT_REDUX_LIST: case OPT_RESET: return NULL;
+  case OPT_FPS: on = false; break;                        // on, its row has the corner's icon
+  case OPT_AUDIO: on = g_ui.audio_on; break;
+  case OPT_SPOILERS: on = g_show_spoilers; break;
+  case OPT_AUTO_BOMB: on = AutoBomb_On(); break;          // auto_bomb.c
+  case OPT_CHARGE_PULL: on = g_rtl_charge_pull; break;    // this one and the next ones: sm_rtl.h, off by default
+  case OPT_AUTO_RUN: on = AutoRun_On(); break;            // auto_run.c, #60
+  case OPT_HEAVY: on = g_rtl_heavy_physics; break;        // #65
+  case OPT_AIR_SPIN: on = g_rtl_air_spin; break;          // #68
+  case OPT_AUTO_SPACE: on = g_rtl_auto_space_jump; break; // #73
+  default: on = g_rtl_redux; break;                       // P4.26
+  }
+  *dim = !on;
+  return Tr(on ? kStrOn : kStrOff);
 }
 
 static void DrawOptions(Surface s) {
-  OptClampScroll();   // lays the list out too
-  UiClipY(kOptY0, kOptY1);
-  for (int g = 0; g < kOptGroupCount; g++) DrawOptHead(s, kOptY0 + g_opt_head_y[g] - g_opt_scroll,
-                                                          kOptGroups[g].title == kStrCount ? NULL : Tr(kOptGroups[g].title));
-
-  static const UiStr kPaceNames[kPaceCount] = { kStrAuto, kStrPaceLock, kStrPaceNoSkip };
-  DrawOptCell(s, OptRect(OPT_PACING), Tr(kStrPacing), Tr(kPaceNames[g_ui.pacing]), g_ui.pacing == kPaceNoSkip ? COL_WARN : COL_GOOD);
-
-  // AUDIO: a tap switches the sound; the loudspeaker beside the value shows it.
-  const Rect ar = OptRect(OPT_AUDIO);
-  DrawOptCell(s, ar, Tr(kStrAudio), Tr(g_ui.audio_on ? kStrOn : kStrOff), g_ui.audio_on ? COL_GOOD : COL_DIM);
-  DrawSpeaker(s, ar.x + ar.w - 14, ar.y + 20, g_ui.audio_on, g_ui.audio_on ? COL_GOOD : COL_DIM);
-  // CONTROLS, and beside it "?": what each button does in both schemes (MODAL_CONTROLS).
-  DrawOptCell(s, ControlsCellRect(), Tr(kStrControls), Tr(ModernControls_On() ? kStrModern : kStrClassic), COL_GOOD);
-  UiDrawBoxLabel(s, ControlsHelpRect(), RGB(24, 32, 50), RGB(50, 80, 130), COL_ACCENT, Pressed(ControlsHelpRect()), "?");
-  // The play aids, both schemes: the bomb button held in the morph ball climbs by itself (auto_bomb.c), and
-  // the charge beam pulls in the drops (sm_rtl.h, g_rtl_charge_pull; off by default).
-  DrawOnOffCell(s, OPT_AUTO_BOMB, kStrAutoBomb, AutoBomb_On());
-  DrawOnOffCell(s, OPT_CHARGE_PULL, kStrChargePull, g_rtl_charge_pull);
-  // Running by itself after a moment of walking (auto_run.c, #60; off by default).
-  DrawOnOffCell(s, OPT_AUTO_RUN, kStrAutoRun, AutoRun_On());
-  // Zero Mission-like physics, Super Metroid Redux's values (sm_rtl.h, g_rtl_heavy_physics, #65; off by default).
-  DrawOnOffCell(s, OPT_HEAVY, kStrHeavy, g_rtl_heavy_physics);
-  // The jump button in the air starts a spin jump, as in Zero Mission (sm_rtl.h, g_rtl_air_spin, #68; off by default).
-  DrawOnOffCell(s, OPT_AIR_SPIN, kStrAirSpin, g_rtl_air_spin);
-  // The jump button held in a spin jumps again with Space Jump, as in the Zero Mission port (sm_rtl.h, #73; off by default).
-  DrawOnOffCell(s, OPT_AUTO_SPACE, kStrAutoSpace, g_rtl_auto_space_jump);
-  // Super Metroid Redux's changes to the game itself (sm_rtl.h, g_rtl_redux, P4.26; off by default).
-  DrawOptCell(s, ReduxCellRect(), Tr(kStrRedux), Tr(g_rtl_redux ? kStrOn : kStrOff), g_rtl_redux ? COL_GOOD : COL_DIM);
-  UiDrawBoxLabel(s, ReduxHelpRect(), RGB(24, 32, 50), RGB(50, 80, 130), COL_ACCENT, Pressed(ReduxHelpRect()), "?");
-
-  const Rect fr = OptRect(OPT_FPS);
-  DrawOptCell(s, fr, "FPS", "", COL_TEXT);
-  DrawFpsCornerIcon(s, fr, g_ui.fps_overlay);
-  DrawOptCell(s, OptRect(OPT_LANGUAGE), Tr(kStrLanguage), UiLang_Name(g_ui_lang), COL_GOOD);
-  DrawOnOffCell(s, OPT_SPOILERS, kStrSpoilers, g_show_spoilers);
-  DrawOptCell(s, OptRect(OPT_DISPLAY), Tr(kStrDisplay), Tr(g_ui.pixel_perfect ? kStrPixelP : kStrScaled), COL_GOOD);
-  DrawOptCell(s, OptRect(OPT_WIDE), Tr(kStrView), Tr(g_ui.wide ? kStrViewWide : kStrViewOriginal), g_ui.wide ? COL_GOOD : COL_DIM);
-  DrawOptCell(s, OptRect(OPT_AUTO_UPDATE), Tr(kStrUpdate), Tr(g_ui.auto_update ? kStrAuto : kStrNo),
-              g_ui.auto_update ? COL_GOOD : COL_DIM);
-  DrawOptCell(s, OptRect(OPT_CHANNEL), Tr(kStrChannel), Tr(g_ui.update_beta ? kStrChanBeta : kStrChanStable),
-              g_ui.update_beta ? COL_WARN : COL_GOOD);
-  {
-    // A half button holds about 11 characters: the short forms; the prompts say it in full.
-    const char *value;
-    uint32_t col = COL_GOOD;
-    switch (Updater_State()) {
-    case UPD_CHECKING: value = Tr(kStrUpdsChecking); col = COL_DIM; break;
-    case UPD_UP_TO_DATE: value = Tr(kStrUpdUpToDate); break;
-    case UPD_AVAILABLE: value = Tr(kStrUpdsNew); col = COL_WARN; break;
-    case UPD_DOWNLOADING: value = Tr(kStrUpdsInstalling); col = COL_DIM; break;
-    case UPD_INSTALLED: value = Tr(kStrUpdsRestart); break;
-    case UPD_ERROR: value = Tr(kStrUpdsError); col = COL_WARN; break;
-    default: value = Tr(kStrUpdsCheck); col = COL_DIM; break;
+  if (g_menu_page == kMenuRoot) {
+    DrawMapFrame(s, "MENU", false);
+    DrawMapGrid(s, 0, 0);
+    for (int i = 0; i < kMenuCount; i++) {
+      const Rect r = MenuRowRect(i);
+      const bool lit = g_start_paused ? i == g_menu_sel : true;   // without the buttons nothing is picked: a tap opens it
+      UiFillRect(s, r.x, r.y, r.w, r.h, lit ? RGB(152, 112, 200) : RGB(110, 110, 110));
+      UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, Pressed(r) ? RGB(255, 255, 255) : lit ? COL_GAME_ON : COL_GAME_DIM);
+      if (lit) DrawMenuBall(s, r.x + 9, r.y + 6);
+      DrawGameText(s, r.x + 26, r.y + 1, 2, lit ? RGB(0, 0, 0) : RGB(66, 66, 66), GameTextOr(Tr(kMenu[i].label), kMenu[i].en));
     }
-    DrawOptCell(s, OptRect(OPT_UPDATES), Tr(kStrUpdsLabel), value, col);
+#if DEBUG_TOOLS
+    UiFillRect(s, 260, MAP_VIEW_Y1, 44, 8, RGB(0, 0, 0));
+    DrawGameText(s, 262, MAP_VIEW_Y1, 1, Pressed(MenuDebugRect()) ? COL_GAME_ON : RGB(255, 255, 255), "DEBUG");
+#endif
+    return;
   }
-  DrawOptCell(s, OptRect(OPT_HUD), Tr(kStrHud), Tr(g_ui.hud_auto_hide ? kStrHudHidden : kStrHudShown),
-              g_ui.hud_auto_hide ? COL_GOOD : COL_DIM);
-  DrawOptCell(s, OptRect(OPT_NOTES), Tr(kStrWhatsNew), Updater_RemoteTag(), COL_DIM);
-  for (int i = 0; i < kOptSliderCount; i++) DrawSliderCell(s, &kOptSliders[i]);
-  const Rect rr = OptRect(OPT_RESET);
-  UiDrawBoxLabel(s, rr, RGB(64, 22, 22), RGB(180, 60, 60), RGB(255, 150, 150), Pressed(rr), Tr(kStrResetGame));
-
-  // The version in two lines: the port's, then the ROM's (and the debug build's mark).
-  const int iy = rr.y + kOptPitch + 2, cx = kOptX + kOptColW + kOptGap / 2;
-  char buf[96];
-  snprintf(buf, sizeof(buf), "SUPER METROID 3DS %s", g_rom_info.version);
-  UiDrawTextCentered(s, cx, iy, RGB(90, 115, 145), buf);
-  snprintf(buf, sizeof(buf), "ROM %.8s%s%s", g_rom_info.rom_sha1, g_rom_info.rom_had_header ? " (HEADER)" : "",
-           DEBUG_TOOLS ? "   DEBUG TOOLS BUILD" : "");
-  UiDrawTextCentered(s, cx, iy + 10, DEBUG_TOOLS ? RGB(150, 110, 60) : RGB(70, 90, 115), buf);
-  UiNoClip();
-
-  // What the cell last tapped does (a hint until then), under a line.
-  UiFillRect(s, kOptX, kOptInfoY - 2, 2 * kOptColW + kOptGap, 1, RGB(50, 80, 130));
-  DrawWrapped(s, kOptX + 2, kOptInfoY + 2, kOptInfoChars, kOptInfoLines, g_opt_info < 0 ? COL_DIM : COL_TEXT,
-              Tr(g_opt_info < 0 ? kStrOptInfoNone : kOptInfo[g_opt_info]));
-
-  const int max = OptMaxScroll();
-  if (max > 0) {   // the bar, as the save states' list has it
-    const int track = kOptY1 - kOptY0;
-    int thumb = track * track / (track + max);
-    if (thumb < 16) thumb = 16;
-    UiFillRect(s, kOptBarX, kOptY0, kOptBarW, track, RGB(60, 24, 36));
-    UiFillRect(s, kOptBarX, kOptY0 + g_opt_scroll * (track - thumb) / max, kOptBarW, thumb, RGB(80, 160, 240));
+  DrawMapFrame(s, GameTextOr(Tr(kPages[g_menu_page].title), kPages[g_menu_page].en), true);
+  DrawMapGrid(s, 0, 0);
+  for (int i = 0; i < kPages[g_menu_page].n; i++) {
+    const int opt = kPages[g_menu_page].opt[i];
+    const Rect r = OptRowRect(i);
+    const bool picked = i == g_page_sel;
+    const OptSlider *sl = SliderOf(opt);
+    if (sl) {
+      DrawSliderRow(s, r, picked, sl);
+      continue;
+    }
+    bool dim = false;
+    const char *value = OptValue(opt, &dim);
+    const bool corner = opt == OPT_FPS && g_ui.fps_overlay;
+    DrawMenuRow(s, r, picked, kOpts[opt].label == kStrCount ? "FPS" : Tr(kOpts[opt].label), corner ? NULL : value, dim ? COL_GAME_DIM : COL_GAME_ON);
+    if (corner) DrawFpsCornerIcon(s, r.x + r.w - 7, r.y + 2, g_ui.fps_overlay, picked);
+  }
+  // What the one picked does.
+  UiFillRect(s, MAP_X0 + 4, kOptInfoY - 5, MAP_W - 8, 38, RGB(0, 0, 0));
+  DrawWrapped(s, MAP_X0 + 10, kOptInfoY, kOptInfoChars, kOptInfoLines, RGB(255, 255, 255), Tr(kOpts[kPages[g_menu_page].opt[g_page_sel]].info));
+  if (g_menu_page == kPageGeneral) {   // the version and the ROM, on the frame's bottom edge
+    char buf[96];
+    snprintf(buf, sizeof(buf), "%s   ROM %.8s%s", g_rom_info.version, g_rom_info.rom_sha1, g_rom_info.rom_had_header ? " (HEADER)" : "");
+    const int w = UiTextWidth(buf, 1);
+    UiFillRect(s, 156 - w / 2, MAP_VIEW_Y1, w + 8, 8, RGB(0, 0, 0));
+    UiDrawTextCentered(s, SCREEN_W / 2, MAP_VIEW_Y1, COL_GAME_DIM, buf);
   }
 }
 
 static void OpenNotes(void);
-
 static void OpenControlsHelp(void);
 static void OpenReduxHelp(void);
 
-// OPTIONS -> CONTROLS (and config.ini): the scheme and the item boxes' lines that go with it.
+// CONTROLS (and config.ini): the scheme and the item boxes' lines that go with it.
 static void SetControls(bool modern) {
   ModernControls_Set(modern);
   GameText_SetModernLines(modern);
 }
 
-// A tap on the list, once it is known not to be a drag.
-static void OptionsTap(int x, int y) {
-  if (y < kOptY0 || y >= kOptY1) return;
-  if (UiIn(ControlsHelpRect(), x, y)) {
-    g_opt_info = kOptHelpInfo;
-    OpenControlsHelp();
+static int Cycle(int v, int dir, int n) { return (v + dir + n) % n; }
+
+// Changes a setting (or opens its window): `dir` -1 to the value before, 1 to the next one. A slider moves by a step.
+static void OptChange(int opt, int dir) {
+  const OptSlider *sl = SliderOf(opt);
+  if (sl) {
+    const int v = *sl->value + dir * sl->step;
+    *sl->value = v < 0 ? 0 : v > sl->max ? sl->max : v;
     return;
   }
-  if (UiIn(ReduxHelpRect(), x, y)) {
-    g_opt_info = OPT_REDUX;
-    OpenReduxHelp();
-    return;
-  }
-  for (int i = 0; i < OPT_COUNT; i++) {
-    const Rect r = i == OPT_CONTROLS ? ControlsCellRect() : i == OPT_REDUX ? ReduxCellRect() : OptRect((OptCell)i);
-    if (!UiIn(r, x, y)) continue;
-    g_opt_info = i;
-    switch ((OptCell)i) {
-    case OPT_PACING:
-      g_ui.pacing = (g_ui.pacing + 1) % kPaceCount;
-      if (g_ui.pacing == kPaceNoSkip) Toast(Tr(kStrFrameSkipOffToast));
-      break;
-    case OPT_AUDIO: g_ui.audio_on = !g_ui.audio_on; break;
-    case OPT_FPS: g_ui.fps_overlay = (g_ui.fps_overlay + 1) % 5; break;
-    case OPT_DISPLAY: g_ui.pixel_perfect = !g_ui.pixel_perfect; break;
-    case OPT_WIDE: g_ui.wide = !g_ui.wide; break;
-    case OPT_LANGUAGE: UiLang_Set((g_ui_lang + 1) % UiLang_Count()); break;
-    case OPT_AUTO_UPDATE: g_ui.auto_update = !g_ui.auto_update; break;
-    case OPT_CHANNEL:
-      g_ui.update_beta = !g_ui.update_beta;
-      Updater_SetBeta(g_ui.update_beta);
-      break;
-    case OPT_HUD: g_ui.hud_auto_hide = !g_ui.hud_auto_hide; break;
-    case OPT_CONTROLS: SetControls(!ModernControls_On()); break;
-    case OPT_AUTO_BOMB: AutoBomb_Set(!AutoBomb_On()); break;
-    case OPT_CHARGE_PULL: g_rtl_charge_pull = !g_rtl_charge_pull; break;
-    case OPT_AUTO_RUN: AutoRun_Set(!AutoRun_On()); break;
-    case OPT_HEAVY: g_rtl_heavy_physics = !g_rtl_heavy_physics; break;
-    case OPT_AIR_SPIN: g_rtl_air_spin = !g_rtl_air_spin; break;
-    case OPT_AUTO_SPACE: g_rtl_auto_space_jump = !g_rtl_auto_space_jump; break;
-    case OPT_REDUX: g_rtl_redux = !g_rtl_redux; break;
-    case OPT_SPOILERS: g_show_spoilers = !g_show_spoilers; break;
-    case OPT_NOTES: OpenNotes(); break;
-    case OPT_UPDATES: Updater_CheckNow(); break;   // a newer build asks (the prompt); the result shows in the cell
-    case OPT_RESET: g_modal = MODAL_RESET; break;
-    default: break;
-    }
-    return;
+  switch ((OptCell)opt) {
+  case OPT_PACING:
+    g_ui.pacing = Cycle(g_ui.pacing, dir, kPaceCount);
+    if (g_ui.pacing == kPaceNoSkip) Toast(Tr(kStrFrameSkipOffToast));
+    break;
+  case OPT_AUDIO: g_ui.audio_on = !g_ui.audio_on; break;
+  case OPT_FPS: g_ui.fps_overlay = Cycle(g_ui.fps_overlay, dir, 5); break;
+  case OPT_DISPLAY: g_ui.pixel_perfect = !g_ui.pixel_perfect; break;
+  case OPT_WIDE: g_ui.wide = !g_ui.wide; break;
+  case OPT_LANGUAGE: UiLang_Set(Cycle(g_ui_lang, dir, UiLang_Count())); break;
+  case OPT_AUTO_UPDATE: g_ui.auto_update = !g_ui.auto_update; break;
+  case OPT_CHANNEL:
+    g_ui.update_beta = !g_ui.update_beta;
+    Updater_SetBeta(g_ui.update_beta);
+    break;
+  case OPT_HUD: g_ui.hud_auto_hide = !g_ui.hud_auto_hide; break;
+  case OPT_CONTROLS: SetControls(!ModernControls_On()); break;
+  case OPT_BUTTONS: OpenControlsHelp(); break;
+  case OPT_AUTO_BOMB: AutoBomb_Set(!AutoBomb_On()); break;
+  case OPT_CHARGE_PULL: g_rtl_charge_pull = !g_rtl_charge_pull; break;
+  case OPT_AUTO_RUN: AutoRun_Set(!AutoRun_On()); break;
+  case OPT_HEAVY: g_rtl_heavy_physics = !g_rtl_heavy_physics; break;
+  case OPT_AIR_SPIN: g_rtl_air_spin = !g_rtl_air_spin; break;
+  case OPT_AUTO_SPACE: g_rtl_auto_space_jump = !g_rtl_auto_space_jump; break;
+  case OPT_REDUX: g_rtl_redux = !g_rtl_redux; break;
+  case OPT_REDUX_LIST: OpenReduxHelp(); break;
+  case OPT_SPOILERS: g_show_spoilers = !g_show_spoilers; break;
+  case OPT_NOTES: OpenNotes(); break;
+  case OPT_UPDATES: Updater_CheckNow(); break;   // a newer build asks (the prompt); the result shows in the row
+  case OPT_RESET: g_modal = MODAL_RESET; break;
+  default: break;
   }
 }
 
-// Down on the list: the bar scrolls at once; elsewhere it is a tap or a drag, told apart on the way.
-static void OptionsTouch(int x, int y) {
-  if (y < kOptY0 || y >= kOptY1) return;
-  g_opt_touch.active = true;
-  g_opt_touch.dragging = false;
-  g_opt_touch.bar = x >= kOptBarHitX && OptMaxScroll() > 0;
-  g_opt_touch.start_x = x;
-  g_opt_touch.start_y = g_opt_touch.last_y = y;
-  // A slider's cell: moving sideways drags its value, up or down scrolls the list as anywhere else
-  // (four bars in a row would leave little to scroll by), a tap puts the value where it touched.
-  g_opt_touch.slider = -1;
-  g_opt_touch.sliding = false;
-  for (int i = 0; i < kOptSliderCount && !g_opt_touch.bar; i++)
-    if (UiIn(OptRect(kOptSliders[i].cell), x, y)) g_opt_touch.slider = i;
-  if (g_opt_touch.bar) OptScrollToBar(y);
+static bool OptOpensWindow(int opt) {
+  return opt == OPT_BUTTONS || opt == OPT_REDUX_LIST || opt == OPT_NOTES || opt == OPT_UPDATES || opt == OPT_RESET;
 }
 
-// A slider's value from a touch at x; the cell's description shows.
-static bool SetSliderAt(int x) {
-  const OptSlider *sl = &kOptSliders[g_opt_touch.slider];
-  g_opt_info = sl->cell;
-  const int v = SliderAt(sl, x);
+static void SelectTab(Tab t);
+
+static void MenuOpenPage(int page) {
+  g_menu_page = page;
+  g_page_sel = 0;
+  g_menu_slider = -1;
+}
+
+static void MenuStepPage(int step) {
+  MenuOpenPage(Cycle(g_menu_page, step, kMenuPages));
+  for (int i = 0; i < kMenuCount; i++)
+    if (kMenu[i].page == g_menu_page) g_menu_sel = i;   // where going back leaves the list
+}
+
+static void MenuOpen(int i) {
+  g_menu_sel = i;
+  switch (kMenu[i].page) {
+  case kMenuStates: SelectTab(TAB_STATES); break;
+  case kMenuAchievements: SelectTab(TAB_ACHIEVEMENTS); break;
+  case kMenuItems: OpenItems(ShownMapArea()); break;
+  default: MenuOpenPage(kMenu[i].page); break;
+  }
+}
+
+// The slider dragged takes the value at column x.
+static bool MenuSliderTo(int x) {
+  const OptSlider *sl = SliderOf(g_menu_slider);
+  if (!sl) return false;
+  const int v = SliderAt(SliderBarRect(OptRowRect(g_page_sel), sl), sl, x);
   if (v == *sl->value) return false;
   *sl->value = v;
   return true;
 }
 
-static bool OptionsTouchMove(int x, int y) {
-  if (!g_opt_touch.active) return false;
-  const int before = g_opt_scroll;
-  if (g_opt_touch.sliding) return SetSliderAt(x);
-  if (g_opt_touch.slider >= 0 && !g_opt_touch.dragging) {
-    const int dx = abs(x - g_opt_touch.start_x), dy = abs(y - g_opt_touch.start_y);
-    if (dx >= kOptDragSlop && dx >= dy) {
-      g_opt_touch.sliding = true;
-      SetSliderAt(x);
-      return true;   // drawn again either way: the description may have changed
+static void OptionsTouch(int x, int y) {
+  if (g_menu_page == kMenuRoot) {
+#if DEBUG_TOOLS
+    if (UiIn(MenuDebugRect(), x, y)) {
+      SelectTab(TAB_DEBUG);
+      return;
     }
+#endif
+    for (int i = 0; i < kMenuCount; i++)
+      if (UiIn(MenuRowRect(i), x, y)) {
+        MenuOpen(i);
+        return;
+      }
+    return;
   }
-  if (g_opt_touch.bar) {
-    OptScrollToBar(y);
-  } else if (g_opt_touch.dragging || abs(y - g_opt_touch.start_y) >= kOptDragSlop) {
-    if (!g_opt_touch.dragging) g_tap_ms = 0;   // a drag: no cell lights up
-    g_opt_touch.dragging = true;
-    g_opt_scroll += g_opt_touch.last_y - y;
-    OptClampScroll();
-  } else {
-    return false;
+  if (y >= 26 && y < MAP_Y0) {
+    if (x >= g_map_name_x0 - 32 && x < g_map_name_x0) MenuStepPage(-1);
+    else if (x >= g_map_name_x1 && x < g_map_name_x1 + 32) MenuStepPage(1);
+    return;
   }
-  g_opt_touch.last_y = y;
-  return g_opt_scroll != before;
-}
-
-static void OptionsTouchUp(void) {
-  if (!g_opt_touch.active) return;
-  g_opt_touch.active = false;
-  if (g_opt_touch.dragging || g_opt_touch.bar || g_opt_touch.sliding) return;
-  if (g_opt_touch.slider >= 0) SetSliderAt(g_opt_touch.start_x);
-  else OptionsTap(g_opt_touch.start_x, g_opt_touch.start_y);
+  for (int i = 0; i < kPages[g_menu_page].n; i++) {
+    const Rect r = OptRowRect(i);
+    if (!UiIn((Rect){ r.x, r.y, r.w, r.h + 1 }, x, y)) continue;
+    const int opt = kPages[g_menu_page].opt[i];
+    const OptSlider *sl = SliderOf(opt);
+    g_page_sel = i;
+    if (!sl) {
+      OptChange(opt, 1);
+    } else if (x >= SliderBarRect(r, sl).x - 6) {   // on its name: only picked
+      g_menu_slider = opt;
+      MenuSliderTo(x);
+    }
+    return;
+  }
 }
 
 // ---- Modals ---------------------------------------------------------------------
@@ -2650,8 +2594,8 @@ static void DrawControlsModal(Surface s) {
   for (int i = 0; i < 2; i++) {
     const Rect t = ControlsTabRect(i);
     const bool on = (i == 1) == g_controls_help_modern;
-    UiDrawBoxLabel(s, t, on ? RGB(28, 54, 44) : COL_BOX, on ? RGB(90, 220, 150) : COL_BOX_EDGE,
-                   on ? RGB(180, 255, 210) : COL_DIM, Pressed(t), Tr(i ? kStrModern : kStrClassic));
+    UiDrawBoxLabel(s, t, on ? RGB(96, 64, 0) : COL_BOX, on ? RGB(255, 181, 0) : COL_BOX_EDGE,
+                   on ? RGB(255, 232, 168) : COL_DIM, Pressed(t), Tr(i ? kStrModern : kStrClassic));
   }
   ControlsRow rows[kControlsRows];
   const int n = ControlsRows(rows);
@@ -2763,8 +2707,8 @@ static void DrawReduxHelpModal(Surface s) {
   for (int i = 0; i < kReduxTabs; i++) {
     const Rect t = ReduxTabRect(i);
     const bool on = i == g_redux_help_tab;
-    UiDrawBoxLabel(s, t, on ? RGB(28, 54, 44) : COL_BOX, on ? RGB(90, 220, 150) : COL_BOX_EDGE,
-                   on ? RGB(180, 255, 210) : COL_DIM, Pressed(t), Tr(kTabs[i].title));
+    UiDrawBoxLabel(s, t, on ? RGB(96, 64, 0) : COL_BOX, on ? RGB(255, 181, 0) : COL_BOX_EDGE,
+                   on ? RGB(255, 232, 168) : COL_DIM, Pressed(t), Tr(kTabs[i].title));
   }
   int y = 70;
   for (int k = 0; k < kReduxMaxPoints && kTabs[g_redux_help_tab].points[k] != kStrCount; k++) {
@@ -2857,9 +2801,9 @@ static void DrawItemsModal(Surface s) {
     const bool total_row = a == kItemsAreas, picked = a == g_items_area;
     const int *ra = total_row ? sum_all : all[a], *rg = total_row ? sum_got : got[a];
     if (total_row) UiFillRect(s, r.x, r.y - 1, r.w, 1, COL_BORDER);
-    else UiFillRect(s, r.x, r.y, r.w, r.h, picked ? RGB(28, 54, 44) : (a & 1) ? COL_MODAL : COL_PANEL);
-    if (picked) UiFrameRect(s, r.x, r.y, r.w, r.h, RGB(90, 220, 150));
-    UiDrawText(s, 14, r.y + 3, 1, total_row ? COL_TITLE : picked ? RGB(180, 255, 210) : COL_TEXT,
+    else UiFillRect(s, r.x, r.y, r.w, r.h, picked ? RGB(96, 64, 0) : (a & 1) ? COL_MODAL : COL_PANEL);
+    if (picked) UiFrameRect(s, r.x, r.y, r.w, r.h, RGB(255, 181, 0));
+    UiDrawText(s, 14, r.y + 3, 1, total_row ? COL_TITLE : picked ? RGB(255, 232, 168) : COL_TEXT,
                total_row ? Tr(kStrTotalShort) : TrAreaShort(a));
     int row_all = 0, row_got = 0;
     for (int k = 0; k < kSmPickupKinds; k++) {
@@ -2987,7 +2931,7 @@ static void NotesScrollToBar(int y) {
 
 static void DrawNotes(Surface s) {
   UiFillRect(s, 6, 26, 308, 210, COL_TITLE);
-  UiFillRect(s, 8, 28, 304, 206, RGB(8, 11, 20));
+  UiFillRect(s, 8, 28, 304, 206, COL_MODAL);
   UiDrawText(s, 14, 34, 1, COL_TITLE, Tr(kStrWhatsNew));
   const char *tag = Updater_RemoteTag();
   UiDrawText(s, 306 - 6 * (int)strlen(tag), 34, 1, COL_DIM, tag);
@@ -3009,8 +2953,8 @@ static void DrawNotes(Surface s) {
       const int track = kNotesY1 - kNotesY0;
       int thumb = track * track / (track + max);
       if (thumb < 16) thumb = 16;
-      UiFillRect(s, kNotesBarX, kNotesY0, kNotesBarW, track, RGB(60, 24, 36));
-      UiFillRect(s, kNotesBarX, kNotesY0 + g_notes_scroll * (track - thumb) / max, kNotesBarW, thumb, RGB(80, 160, 240));
+      UiFillRect(s, kNotesBarX, kNotesY0, kNotesBarW, track, RGB(48, 48, 48));
+      UiFillRect(s, kNotesBarX, kNotesY0 + g_notes_scroll * (track - thumb) / max, kNotesBarW, thumb, RGB(255, 181, 0));
     }
   }
   UiDrawBoxLabel(s, NotesCloseRect(), COL_BOX, COL_BOX_EDGE, COL_TEXT, Pressed(NotesCloseRect()), Tr(kStrClose));
@@ -3478,19 +3422,19 @@ static void DebugTouch(int x, int y) {
 // A tap on a card opens it (MODAL_RA_DETAIL). The unlock notice is drawn over any tab.
 
 enum {
-  kRaListY0 = 106, kRaListY1 = 238,   // the cards' band
-  kRaCardX = 6, kRaCardW = 300, kRaCardPitch = 34, kRaCardH = 32,
-  kRaBarX = 310, kRaBarW = 4, kRaBarHitX = 306,
+  kRaListY0 = 108, kRaListY1 = 198,   // the cards' band
+  kRaCardX = 12, kRaCardW = 288, kRaCardPitch = 34, kRaCardH = 32,
+  kRaBarX = 304, kRaBarW = 4, kRaBarHitX = 300,
   kRaDragSlop = 6,   // a stylus wobbles this much on a tap; past it the touch scrolls
 };
 static int g_ra_scroll;   // pixels
 static struct { bool active, dragging, bar; int start_y, last_y; } g_ra_touch;
 static RaAchievement g_ra_detail;   // the card opened, copied: the list may change under it
 
-static Rect RaCellRect(int i) { return (Rect){ 8 + (i % 2) * 154, 50 + (i / 2) * 19, 150, 16 }; }
+static Rect RaCellRect(int i) { return (Rect){ 12 + (i % 2) * 150, 54 + (i / 2) * 18, 146, 16 }; }
 static Rect RaPreviewRect(void) { const Rect r = RaCellRect(2); return (Rect){ r.x + r.w - 20, r.y, 20, r.h }; }
-static Rect RaSortRect(void) { return (Rect){ 170, 88, 120, 14 }; }
-static Rect RaDirRect(void) { return (Rect){ 292, 88, 20, 14 }; }
+static Rect RaSortRect(void) { return (Rect){ 166, 91, 120, 14 }; }
+static Rect RaDirRect(void) { return (Rect){ 288, 91, 20, 14 }; }
 static Rect RaDetailCloseRect(void) { return (Rect){ 116, 210, 88, 20 }; }
 
 // Copies at most `chars` characters (UTF-8) of `src`.
@@ -3613,12 +3557,12 @@ static void DrawPadlock(Surface s, int x, int y, bool open) {
 
 static void DrawCard(Surface s, int y, const RaAchievement *a) {
   const int x = kRaCardX;
-  UiFillRect(s, x, y, kRaCardW, kRaCardH, a->unlocked ? RGB(35, 120, 65) : RGB(35, 45, 65));
-  UiFillRect(s, x + 1, y + 1, kRaCardW - 2, kRaCardH - 2, a->unlocked ? RGB(16, 38, 26) : RGB(18, 22, 34));
+  UiFillRect(s, x, y, kRaCardW, kRaCardH, a->unlocked ? RGB(35, 120, 65) : RGB(82, 81, 82));
+  UiFillRect(s, x + 1, y + 1, kRaCardW - 2, kRaCardH - 2, a->unlocked ? RGB(8, 32, 16) : RGB(0, 0, 0));
   UiFillRect(s, x + 1, y + 1, 30, 30, a->unlocked ? RGB(80, 255, 120) : RGB(60, 75, 100));
   DrawBadge(s, x + 2, y + 2, kRaBadgeSmall, a);
   char buf[96];
-  ClipText(buf, sizeof(buf), a->title, 40);
+  ClipText(buf, sizeof(buf), a->title, 38);
   UiDrawText(s, x + 36, y + 6, 1, a->unlocked ? RGB(140, 240, 170) : RGB(220, 235, 255), buf);
   snprintf(buf, sizeof(buf), Tr(kStrRaPoints), (unsigned)a->points);
   UiDrawText(s, x + 36, y + 19, 1, a->unlocked ? RGB(120, 255, 160) : RGB(140, 160, 190), buf);
@@ -3627,13 +3571,15 @@ static void DrawCard(Surface s, int y, const RaAchievement *a) {
 }
 
 static void DrawAchievements(Surface s) {
-  UiDrawText(s, 8, 28, 1, COL_TITLE, "RETROACHIEVEMENTS");
-  UiDrawText(s, SCREEN_W - 8 - UiTextWidth("SOFTCORE", 1), 28, 1, COL_DIM, "SOFTCORE");
+  DrawMapFrame(s, GameTextOr(Tr(kStrRaAchievements), "ACHIEVEMENTS"), false);
+  UiFillRect(s, MAP_X0, MAP_Y0, MAP_W, MAP_H, RGB(0, 0, 0));
+  UiFillRect(s, 236, MAP_VIEW_Y1, 68, 8, RGB(0, 0, 0));
+  DrawGameText(s, 238, MAP_VIEW_Y1, 1, RGB(145, 145, 145), "SOFTCORE");
   // One line: the server's last word beats the connection state.
   char buf[96];
   uint32_t col = COL_DIM;
   if (RetroAch_Message()[0]) {
-    ClipText(buf, sizeof(buf), RetroAch_Message(), 50);
+    ClipText(buf, sizeof(buf), RetroAch_Message(), 48);
     col = COL_WARN;
   } else {
     switch (RetroAch_Status()) {
@@ -3645,7 +3591,7 @@ static void DrawAchievements(Surface s) {
     case kRaLoginError: snprintf(buf, sizeof(buf), "%s", Tr(kStrRaLoginError)); col = COL_BAD; break;
     }
   }
-  UiDrawText(s, 8, 39, 1, col, buf);
+  UiDrawText(s, 12, 43, 1, col, buf);
 
   // Settings, two by two, as mzm's SETTINGS window.
   const bool on = RetroAch_Enabled();
@@ -3674,13 +3620,13 @@ static void DrawAchievements(Surface s) {
   }
   snprintf(buf, sizeof(buf), Tr(kStrRaSummary), RetroAch_UnlockedCount(), n, (unsigned)RetroAch_Points(true),
            (unsigned)RetroAch_Points(false));
-  UiDrawText(s, 8, 92, 1, COL_GOOD, buf);
+  UiDrawText(s, 12, 95, 1, COL_GOOD, buf);
   // The order, and its direction as a chevron (down = descending).
   static const UiStr kSorts[kRaSortCount] = { kStrRaSortDefault, kStrRaSortTitle, kStrRaSortPoints, kStrRaSortRecent };
-  UiDrawBoxLabel(s, RaSortRect(), RGB(24, 40, 70), RGB(70, 110, 170), RGB(190, 220, 255), Pressed(RaSortRect()),
+  UiDrawBoxLabel(s, RaSortRect(), COL_BOX, COL_BOX_EDGE, RGB(190, 220, 255), Pressed(RaSortRect()),
                  Tr(kSorts[RetroAch_Sort()]));
   const Rect d = RaDirRect();
-  UiDrawBox(s, d, RGB(24, 40, 70), RGB(70, 110, 170), Pressed(d));
+  UiDrawBox(s, d, COL_BOX, COL_BOX_EDGE, Pressed(d));
   for (int row = 0; row < 4; row++) {
     const int w = 1 + 2 * (RetroAch_Descending() ? 3 - row : row);
     UiFillRect(s, d.x + d.w / 2 - w / 2, d.y + 4 + row * 2, w, 2, RGB(150, 200, 255));
@@ -3700,8 +3646,8 @@ static void DrawAchievements(Surface s) {
     const int track = kRaListY1 - kRaListY0;
     int thumb = track * track / (track + max);
     if (thumb < 16) thumb = 16;
-    UiFillRect(s, kRaBarX, kRaListY0, kRaBarW, track, RGB(60, 24, 36));
-    UiFillRect(s, kRaBarX, kRaListY0 + g_ra_scroll * (track - thumb) / max, kRaBarW, thumb, RGB(80, 160, 240));
+    UiFillRect(s, kRaBarX, kRaListY0, kRaBarW, track, RGB(48, 48, 48));
+    UiFillRect(s, kRaBarX, kRaListY0 + g_ra_scroll * (track - thumb) / max, kRaBarW, thumb, RGB(255, 181, 0));
   }
 }
 
@@ -3768,7 +3714,7 @@ static void AchievementsTouchUp(void) {
 static void DrawRaDetail(Surface s) {
   const RaAchievement *a = &g_ra_detail;
   UiFillRect(s, 6, 26, 308, 210, COL_TITLE);
-  UiFillRect(s, 8, 28, 304, 206, RGB(8, 11, 20));
+  UiFillRect(s, 8, 28, 304, 206, COL_MODAL);
   UiFillRect(s, 16, 36, kRaBadgeBig + 4, kRaBadgeBig + 4, a->unlocked ? RGB(80, 255, 120) : RGB(60, 75, 100));
   DrawBadge(s, 18, 38, kRaBadgeBig, a);
   const int tx = 18 + kRaBadgeBig + 10;
@@ -4007,7 +3953,9 @@ static void SelectTab(Tab t) {
 #if DEBUG_TOOLS
   g_status_tools = false;
 #endif
-  if (t == TAB_STATES) RefreshSlots();
+  g_menu_page = kMenuRoot;
+  g_menu_slider = -1;
+  if (t == TAB_STATES) RefreshSlots(), g_st_sel = 0, g_st_scroll = 0;
 }
 
 static void TouchDownImpl(int x, int y) {
@@ -4039,7 +3987,7 @@ static void TouchDownImpl(int x, int y) {
     static const Tab kNavTabs[kNavButtons] = { TAB_MAP, TAB_STATUS, TAB_OPTIONS };
     for (int i = 0; i < kNavButtons && g_modal == MODAL_NONE; i++) {
       if (!UiIn(NavRect(i), x, y)) continue;
-      if (g_tab != kNavTabs[i]) SelectTab(kNavTabs[i]);
+      if (g_tab != kNavTabs[i] || g_menu_page != kMenuRoot) SelectTab(kNavTabs[i]);   // MENU on a page of it: its list
       return;
     }
   } else {
@@ -4094,23 +4042,24 @@ void BottomUi_TouchDown(int x, int y) {
   g_dirty = 2;
 }
 
+static void SaveIfChanged(void) {
+  const SavedOptions o = CurrentOptions();
+  if (memcmp(&o, &g_saved_options, sizeof(o)) != 0) SaveConfig();
+}
+
 void BottomUi_TouchMove(int x, int y) {
   if (g_equip_hold.active && !UiIn(EquipHoldRect(), x, y)) g_equip_hold.active = false;
   if (g_tab == TAB_ACHIEVEMENTS && g_modal == MODAL_NONE && AchievementsTouchMove(y)) g_dirty = 2;
   if (g_tab == TAB_STATES && g_modal == MODAL_NONE && StatesTouchMove(y)) g_dirty = 2;
-  if (g_tab == TAB_OPTIONS && g_modal == MODAL_NONE && OptionsTouchMove(x, y)) g_dirty = 2;
+  if (g_menu_slider >= 0 && MenuSliderTo(x)) g_dirty = 2;
   if (g_tab == TAB_MAP && g_modal == MODAL_NONE && MapTouchMove(x, y)) g_dirty = 2;
   if (g_modal == MODAL_NOTES && NotesTouchMove(y)) g_dirty = 2;
 }
 
 void BottomUi_TouchUp(void) {
   g_equip_hold.active = false;
-  if (g_tab == TAB_OPTIONS && g_modal == MODAL_NONE) {   // its taps act on release: the options may change here
-    SavedOptions before = CurrentOptions();
-    OptionsTouchUp();
-    SavedOptions after = CurrentOptions();
-    if (memcmp(&before, &after, sizeof(before)) != 0) SaveConfig();
-  }
+  if (g_menu_slider >= 0) SaveIfChanged();   // a slider let go
+  g_menu_slider = -1;
   if (g_tab == TAB_ACHIEVEMENTS && g_modal == MODAL_NONE) AchievementsTouchUp();
   if (g_tab == TAB_STATES && g_modal == MODAL_NONE) StatesTouchUp();
   if (g_tab == TAB_MAP && g_modal == MODAL_NONE) MapTouchUp();
@@ -4126,7 +4075,9 @@ static struct { bool shown, down; int x, y, held_frames; } g_ptr = { .x = 160, .
 bool BottomUi_StartPaused(void) { return g_start_paused; }
 
 // On a page with its own use of the buttons; on the others, and in every window, they move the pointer.
-static bool PadOnPage(void) { return GamePage() && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE; }
+static bool PadOnPage(void) { return GamePage() && g_tab != TAB_ACHIEVEMENTS && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE; }
+
+static bool g_pad_unsaved;   // a setting changed with the buttons: saved once they are let go
 
 static void PointerRelease(void) {
   if (g_ptr.down) BottomUi_TouchUp();
@@ -4136,6 +4087,7 @@ static void PointerRelease(void) {
 void BottomUi_SetStartPaused(bool on) {
   if (on == g_start_paused) return;
   PointerRelease();
+  if (g_pad_unsaved) g_pad_unsaved = false, SaveIfChanged();
   g_start_paused = on;
   g_ptr.shown = on;
   if (!on) MapBackToSamus();
@@ -4144,11 +4096,11 @@ void BottomUi_SetStartPaused(bool on) {
 }
 
 static void PadPage(int step) {   // MAP, SAMUS, MENU; the other tabs count as MENU
-  static const Tab kPages[3] = { TAB_MAP, TAB_STATUS, TAB_OPTIONS };
+  static const Tab kTabs[3] = { TAB_MAP, TAB_STATUS, TAB_OPTIONS };
   int at = 2;
   for (int i = 0; i < 3; i++)
-    if (g_tab == kPages[i]) at = i;
-  SelectTab(kPages[(at + step + 3) % 3]);
+    if (g_tab == kTabs[i]) at = i;
+  SelectTab(kTabs[(at + step + 3) % 3]);
   SaveConfig();
 }
 
@@ -4158,8 +4110,6 @@ static bool PadScroll(int dy) {
   void (*clamp)(void) = NULL;
   if (g_modal == MODAL_NOTES) v = &g_notes_scroll, clamp = NotesClamp;
   else if (g_modal != MODAL_NONE) return false;
-  else if (g_tab == TAB_OPTIONS) v = &g_opt_scroll, clamp = OptClampScroll;
-  else if (g_tab == TAB_STATES) v = &g_st_scroll, clamp = StClampScroll;
   else if (g_tab == TAB_ACHIEVEMENTS) v = &g_ra_scroll, clamp = RaClampScroll;
   if (!v) return false;
   const int before = *v;
@@ -4187,6 +4137,53 @@ static void PadMap(int pressed, int dx, int dy) {
   if (pressed & kUiPadSelect) OpenItems(ShownMapArea());
 }
 
+// The MENU page: up and down pick, A opens or changes, left and right change a value, X and Y the page, B goes back.
+static void PadMenu(int pressed) {
+  const int dy = pressed & kUiPadDown ? 1 : pressed & kUiPadUp ? -1 : 0;
+  const int dx = pressed & kUiPadRight ? 1 : pressed & kUiPadLeft ? -1 : 0;
+  if (g_menu_page == kMenuRoot) {
+    if (dy) g_menu_sel = Cycle(g_menu_sel, dy, kMenuCount);
+    if (pressed & kUiPadA) MenuOpen(g_menu_sel);
+    else if (pressed & kUiPadB) SelectTab(TAB_MAP), SaveConfig();
+    return;
+  }
+  if (pressed & kUiPadB) {
+    g_menu_page = kMenuRoot;
+    return;
+  }
+  if (pressed & (kUiPadX | kUiPadY)) {
+    MenuStepPage(pressed & kUiPadX ? 1 : -1);
+    return;
+  }
+  if (dy) g_page_sel = Cycle(g_page_sel, dy, kPages[g_menu_page].n);
+  const int opt = kPages[g_menu_page].opt[g_page_sel];
+  const bool a = pressed & kUiPadA;
+  if (OptOpensWindow(opt) ? a : dx || (a && !SliderOf(opt))) {
+    OptChange(opt, dx < 0 ? -1 : 1);
+    g_pad_unsaved = true;
+    if (g_modal == MODAL_RESET) g_ptr.x = NoRect().x + NoRect().w / 2, g_ptr.y = NoRect().y + 12;   // CANCEL first
+  }
+}
+
+// The save states: up and down pick NEW or a card, A does it, B goes back to the menu.
+static void PadStates(int pressed) {
+  if (pressed & kUiPadB) {
+    SelectTab(TAB_OPTIONS);
+    return;
+  }
+  g_st_sel += pressed & kUiPadDown ? 1 : pressed & kUiPadUp ? -1 : 0;
+  if (g_st_sel > g_states_n) g_st_sel = g_states_n;
+  if (g_st_sel < 0) g_st_sel = 0;
+  if (g_st_sel) {   // in view
+    const int top = (g_st_sel - 1) * kStCardPitch, view = kStListY1 - kStListY0;
+    if (g_st_scroll > top) g_st_scroll = top;
+    if (g_st_scroll < top + kStCardH - view) g_st_scroll = top + kStCardH - view;
+  }
+  if (!(pressed & kUiPadA)) return;
+  if (g_st_sel) OpenState(g_st_sel - 1);
+  else NewState();
+}
+
 static void PadPointer(int pressed, int held, int dx, int dy) {
   if (dx || dy || (pressed & kUiPadA)) g_ptr.shown = true;
   if (dy && !g_ptr.down && ((dy > 0 && g_ptr.y >= 190) || (dy < 0 && g_ptr.y <= 50)) && PadScroll(dy)) dy = 0;
@@ -4205,7 +4202,7 @@ static void PadPointer(int pressed, int held, int dx, int dy) {
   if ((pressed & kUiPadB) && Updater_Prompt() == UPD_PROMPT_NONE) {   // closes the window, or back to the map
     PointerRelease();
     if (g_modal != MODAL_NONE) g_modal = MODAL_NONE;
-    else SelectTab(TAB_MAP), SaveConfig();
+    else SelectTab(g_tab == TAB_ACHIEVEMENTS ? TAB_OPTIONS : TAB_MAP), SaveConfig();
   }
 }
 
@@ -4216,6 +4213,7 @@ void BottomUi_Pad(int pressed, int held) {
   const int step = g_ptr.held_frames > 12 ? 4 : 2;   // slow at first, to aim
   const int dx = (held & kUiPadRight ? step : 0) - (held & kUiPadLeft ? step : 0);
   const int dy = (held & kUiPadDown ? step : 0) - (held & kUiPadUp ? step : 0);
+  if (g_pad_unsaved && !pressed && !dir) g_pad_unsaved = false, SaveIfChanged();
   if (!pressed && !dir && !g_ptr.down) return;
   g_dirty = 2;
   if ((pressed & (kUiPadL | kUiPadR)) && Updater_Prompt() == UPD_PROMPT_NONE) {
@@ -4223,15 +4221,21 @@ void BottomUi_Pad(int pressed, int held) {
     PadPage(pressed & kUiPadR ? 1 : -1);
     return;
   }
+  // One step a press, more while it is held.
+  const int steps = pressed | (g_ptr.held_frames > 20 && g_ptr.held_frames % 7 == 0 ? held & (kUiPadUp | kUiPadDown | kUiPadLeft | kUiPadRight) : 0);
   if (!PadOnPage() || g_ptr.down) {
     PadPointer(pressed, held, dx, dy);
   } else if (g_tab == TAB_MAP) {
     PadMap(pressed, dx, dy);
+  } else if (g_tab == TAB_OPTIONS) {
+    PadMenu(steps);
+  } else if (g_tab == TAB_STATES) {
+    PadStates(steps);
   } else if (pressed & kUiPadB) {
     SelectTab(TAB_MAP);
     SaveConfig();
-  } else {   // one step a press, more while it is held
-    PadSamus(pressed | (g_ptr.held_frames > 20 && g_ptr.held_frames % 7 == 0 ? held & (kUiPadUp | kUiPadDown | kUiPadLeft | kUiPadRight) : 0));
+  } else {
+    PadSamus(steps);
   }
 }
 
@@ -4248,7 +4252,7 @@ static void DrawPointer(Surface s) {
 
 int BottomUi_HudHidden(void) {
   if (!g_ui.hud_auto_hide) return 0;
-  return g_tab == TAB_STATUS ? 1 : g_tab == TAB_MAP ? 3 : 0;   // the MAP page has the status half too
+  return g_tab == TAB_MAP ? 3 : g_tab == TAB_STATUS || GamePage() ? 1 : 0;   // the MAP page has the status half too
 }
 
 void BottomUi_Busy(void) {
@@ -4267,10 +4271,12 @@ void BottomUi_Busy(void) {
 
 static void DrawBottom(const UiPerf *p) {
   Surface s = UiDraw_Screen(GFX_BOTTOM);
+  bool window = false;   // one that covers the page, but for its edges: black there, and the clock above it
   if (GamePage()) {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
-    DrawHudBar(s);
-    DrawNavButtons(s, g_tab == TAB_MAP ? 0 : 1);
+    window = g_modal != MODAL_NONE && g_modal != MODAL_RESET && g_modal != MODAL_REPORT;
+    if (!window) DrawHudBar(s);
+    DrawNavButtons(s, g_tab == TAB_MAP ? 0 : MenuTab() ? 2 : 1);
   } else {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
     DrawTabBar(s);
@@ -4288,6 +4294,10 @@ static void DrawBottom(const UiPerf *p) {
   case TAB_DEBUG:   DrawDebug(s, p); break;
 #endif
   default: break;
+  }
+  if (window) {
+    UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
+    DrawSystemStatus(s);
   }
   g_drawing_overlay = true;
   switch (g_modal) {
@@ -4322,6 +4332,7 @@ static void DrawBottom(const UiPerf *p) {
 
 // Does the tab or window on screen change by itself (game values, markers, live numbers, a
 // timeout)? Those are redrawn every REFRESH_FRAMES; the others only when an event marks them.
+static bool LiveOk(void);
 static bool UiIsLive(void) {
   switch (g_modal) {
   case MODAL_NONE: case MODAL_RESET: case MODAL_RA_DETAIL: case MODAL_NOTES: case MODAL_ITEMS: case MODAL_CONTROLS: case MODAL_STATUS_HELP: case MODAL_REDUX_HELP: break;
@@ -4338,7 +4349,7 @@ static bool UiIsLive(void) {
 #if DEBUG_TOOLS
   case TAB_DEBUG: return true;
 #endif
-  case TAB_STATES: return g_arm_state >= 0;
+  case TAB_STATES: case TAB_OPTIONS: case TAB_ACHIEVEMENTS: return LiveOk();   // their HUD
   default: return false;
   }
 }
@@ -4356,11 +4367,11 @@ static bool ChromeChanged(void) {
   return true;
 }
 
-// The STATUS and MAP tabs show game values that change by themselves (P2.7). With nothing over them they are redrawn
+// The tabs with the HUD show game values that change by themselves (P2.7). With nothing over them they are redrawn
 // whole only when one of those values changes (LiveKey), and their clock or blinking mark rewrite only their own
 // rectangle (LiveUpdate); otherwise (a window, a notice, the update prompt) every REFRESH_FRAMES as before.
 static bool LiveOk(void) {
-  return (g_tab == TAB_STATUS || g_tab == TAB_MAP) && g_modal == MODAL_NONE && !RetroAch_Toast() &&
+  return (g_tab == TAB_STATUS || GamePage()) && g_modal == MODAL_NONE && !RetroAch_Toast() &&
          Updater_Prompt() == UPD_PROMPT_NONE;
 }
 
@@ -4429,7 +4440,7 @@ static void LiveUpdate(const UiPerf *p) {
         EqCursorSet(s, GlowStep(p->frames));
         PartAdd(g_eq_cursor.r);
       }
-    } else if (g_mark.valid && !g_part && (bool)((p->frames / 15) & 1) != g_mark.on) {
+    } else if (g_tab == TAB_MAP && g_mark.valid && !g_part && (bool)((p->frames / 15) & 1) != g_mark.on) {
       MarkSet(s, !g_mark.on);
       PartAdd(g_mark.r);
     }

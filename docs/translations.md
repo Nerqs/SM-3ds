@@ -3,7 +3,7 @@
 Every text the port translates, the bottom screen's and the game's own (message boxes, menus,
 intro, pause screen, game over, credits, the HUD's ENERGY), comes from a **language file**: one
 UTF-8 text file per language. A new language, or a fix to one, needs no rebuild: put the file on
-the SD card and pick it in OPTIONS -> LANGUAGE or in the game's OPTION MODE -> LANGUAGE.
+the SD card and pick it in MENU -> GENERAL -> LANGUAGE or in the game's OPTION MODE -> LANGUAGE.
 
 ## Where the files are
 

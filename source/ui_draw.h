@@ -14,7 +14,7 @@
 #define RGB(r, g, b) (((uint32_t)(r) << 24) | ((uint32_t)(g) << 16) | ((uint32_t)(b) << 8) | 0xFFu)
 
 #define COL_BG      RGB(14, 16, 28)
-#define COL_PANEL   RGB(24, 28, 48)
+#define COL_PANEL   RGB(24, 22, 32)
 #define COL_BORDER  RGB(58, 66, 104)
 #define COL_TAB     RGB(34, 38, 64)
 #define COL_TAB_ON  RGB(70, 96, 190)
@@ -32,13 +32,13 @@
 #define COL_SUPER   RGB(90, 200, 110)
 #define COL_PBOMB   RGB(230, 210, 80)
 #define COL_RESERVE RGB(110, 160, 240)
-#define COL_TITLE   RGB(255, 215, 0)
-#define COL_ACCENT  RGB(100, 220, 255)
-#define COL_BOX     RGB(20, 70, 130)      // default button body
-#define COL_BOX_EDGE RGB(70, 130, 210)    // default button border
-#define COL_PRESSED RGB(90, 150, 220)     // body of a button just tapped
-#define COL_MODAL   RGB(10, 14, 24)
-#define COL_MODAL_EDGE RGB(40, 70, 120)
+#define COL_TITLE   RGB(255, 181, 0)
+#define COL_ACCENT  RGB(216, 168, 255)
+#define COL_BOX     RGB(44, 24, 80)       // default button body
+#define COL_BOX_EDGE RGB(152, 112, 200)   // default button border
+#define COL_PRESSED RGB(200, 140, 0)      // body of a button just tapped
+#define COL_MODAL   RGB(0, 0, 0)
+#define COL_MODAL_EDGE RGB(152, 112, 200)
 
 typedef struct { uint32_t *px; int w, h; } Surface;   // column-major, h px per column
 typedef struct { int x, y, w, h; } Rect;
