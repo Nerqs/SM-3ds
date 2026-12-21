@@ -180,6 +180,11 @@ int main(int argc, char **argv) {
   Tap(302, 120);                     // the arrow at the right edge
   Shot("map, zoom 2X, scrolled with the arrow");
   MapZoom(100, 150);                 // back to 1X
+  g_ui.hud_side = true;              // OPTIONS -> HUD LAYOUT: the energy and the weapons in a column on the right
+  Shot("map, HUD on the right side");
+  Tap(280, 96);                      // the column's second weapon row
+  Shot("map, HUD on the right side, a weapon tapped");
+  g_ui.hud_side = false;
   TapTab(kStatus);
   Shot("samus");
   {   // the low-energy blink of the tab buttons (P1.10)

@@ -37,7 +37,7 @@ typedef enum {
   kStrYes, kStrNo, kStrOk,
   kStrNewState, kStrStatesNone, kStrNoImage, kStrMark, kStrTime, kStrLoad, kStrSaveOver, kStrDelete, kStrStateDeleted, kStrWait,
   kStrPaceLock, kStrPaceNoSkip, kStrViewOriginal, kStrViewWide, kStrChannel, kStrChanStable, kStrChanBeta,
-  kStrHud, kStrHudHidden, kStrHudShown,
+  kStrHud, kStrHudHidden, kStrHudShown, kStrHudBottomOnly, kStrHudLayout, kStrHudTop, kStrHudSide, kStrOptInfoHudLayout,
   kStrWhatsNew, kStrNotesEmpty, kStrUpdFrom,
   kStrUpdsLabel, kStrUpdsCheck, kStrUpdsChecking, kStrUpdsNew, kStrUpdsInstalling, kStrUpdsRestart, kStrUpdsError,
   kStrSpoilers, kStrArea, kStrMajorShort, kStrTotalShort, kStrUniqueItems, kStrNone,

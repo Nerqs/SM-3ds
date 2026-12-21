@@ -55,7 +55,9 @@ typedef struct {
   bool force_3d;         // debug: draw the second eye too on a console without the 3D screen, to measure what an Old 3DS pays
   int plane_tint;        // debug tint (GPU renderer): 0 off, 1 by plane, 2 by drawing order, 3 by stereo depth
   bool auto_update;      // look for a newer build at boot (config.ini); the check only asks
-  bool hud_auto_hide;    // hide, on the top screen, the HUD half the open bottom tab shows (STATUS: energy and weapons, MAP: minimap)
+  int hud_auto_hide;     // 1: hide, on the top screen, the HUD half the open bottom tab shows (STATUS: energy and weapons, MAP:
+                         // minimap); 2: the whole HUD, always (the bottom screen has it all)
+  bool hud_side;         // the MAP page's energy and weapons in a column on the right, bigger, instead of the bar at the top
   bool update_beta;      // the updates it looks for: only releases, or the betas too
   bool wide;             // WIDE view: more of the room on the sides in gameplay (GPU renderer)
   int hud_spread;        // WIDE view: how far (0..100 %) the HUD's two parts go towards the screen's corners (#63)

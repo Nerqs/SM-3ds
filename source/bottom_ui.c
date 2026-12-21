@@ -360,8 +360,8 @@ static void DrawTabBar(Surface s) {
 // and a tap on Samus's mark goes back to her, as entering another room does. Row 0 of the tilemap is an empty margin.
 // Picking a room and warping into it exists in DEBUG_TOOLS builds only.
 #define MAP_X0 8            // the canvas: inside the frame
-#define MAP_X1 312
-#define MAP_Y0 40
+#define MAP_X1 MapX1()      // the canvas ends where the HUD's column starts (OPTIONS -> HUD LAYOUT)
+#define MAP_Y0 MapY0()      // and starts higher with it: the bar at the top holds only the clock then
 #define MAP_VIEW_Y1 200
 #define MAP_W (MAP_X1 - MAP_X0)
 #define MAP_H (MAP_VIEW_Y1 - MAP_Y0)
@@ -382,6 +382,10 @@ static int g_scroll_x, g_scroll_y;  // map pixel at the canvas's top-left corner
 static bool g_map_centre = true;    // keep the view on Samus (or the area's middle) until moved
 static struct { bool active, dragging; int start_x, start_y, last_x, last_y; } g_map_touch;
 static struct { int c0, c1, r0, r1; } g_map_shown = { 0, kSmMapCols - 1, 0, kSmMapRows - 1 };   // cells drawn, inclusive
+
+static bool SideHud(void);
+static int MapX1(void) { return SideHud() ? 240 : 312; }
+static int MapY0(void) { return SideHud() ? 16 : 40; }
 
 static Rect ItemsRect(void) { return (Rect){ 16, 198, 64, 12 }; }   // on the frame's bottom edge: opens the items window
 
@@ -415,10 +419,10 @@ static bool MapMore(int dir) {
 
 static Rect MapArrowRect(int dir) {
   switch (dir) {
-  case 0: return (Rect){ MAP_X0, 108, 20, 24 };
-  case 1: return (Rect){ MAP_X1 - 20, 108, 20, 24 };
-  case 2: return (Rect){ 148, MAP_Y0, 24, 20 };
-  default: return (Rect){ 148, MAP_VIEW_Y1 - 20, 24, 20 };
+  case 0: return (Rect){ MAP_X0, (MAP_Y0 + MAP_VIEW_Y1) / 2 - 12, 20, 24 };
+  case 1: return (Rect){ MAP_X1 - 20, (MAP_Y0 + MAP_VIEW_Y1) / 2 - 12, 20, 24 };
+  case 2: return (Rect){ (MAP_X0 + MAP_X1) / 2 - 12, MAP_Y0, 24, 20 };
+  default: return (Rect){ (MAP_X0 + MAP_X1) / 2 - 12, MAP_VIEW_Y1 - 20, 24, 20 };
   }
 }
 
@@ -474,7 +478,7 @@ static void MapTouch(int x, int y) {
     OpenItems(ShownMapArea());
     return;
   }
-  if (y >= 26 && y < MAP_Y0) {
+  if (y >= MAP_Y0 - 14 && y < MAP_Y0) {
     if (x >= g_map_name_x0 - 32 && x < g_map_name_x0) MapStepArea(-1);
     else if (x >= g_map_name_x1 && x < g_map_name_x1 + 32) MapStepArea(1);
     return;
@@ -803,7 +807,7 @@ static void DrawFrame(Surface s, int x0, int x1, int y0, int y1, const char *tit
 
 static void DrawMapFrame(Surface s, const char *title, bool arrows) {
   DrawFrame(s, MAP_X0, MAP_X1, MAP_Y0, MAP_VIEW_Y1, title);
-  const int y = MAP_Y0 - 8, tw = (GameTextWidth(title) + 8) / 16 * 8, x0 = 160 - tw, x1 = 160 + tw;
+  const int mid = (MAP_X0 + MAP_X1) / 2, y = MAP_Y0 - 8, tw = (GameTextWidth(title) + 8) / 16 * 8, x0 = mid - tw, x1 = mid + tw;
   g_map_name_x0 = x0, g_map_name_x1 = x1;
   for (int i = 0; arrows && i < 4; i++) {   // the arrows that change the area
     const uint32_t c = RGB(248, 176, 0);
@@ -1457,7 +1461,11 @@ static void StatusTouch(int x, int y) {
 // the pause screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab, and the save states and
 // achievements it opens). The old tab bar is left on the DEBUG_TOOLS pages.
 enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
-static const uint8_t kHudBarX[kHudBarItems] = { 96, 132, 160, 188, 216 };   // by kSmHudMissiles + i, as kHudIcons
+static const uint8_t kHudBarX[kHudBarItems] = { 88, 127, 154, 181, 208 };   // by kSmHudMissiles + i, as kHudIcons
+enum { kHudBig = 12 };   // the weapons' tiles in the bar and the column: half as big again as the game's
+enum { kSideX = 252, kSideY0 = 26, kSideW = SCREEN_W - kSideX, kSideItemY = 66, kSideItemH = 28 };   // the column
+
+static bool SideHud(void) { return g_ui.hud_side && g_tab == TAB_MAP; }
 static uint32_t g_hud_bar_key;
 
 // A tile of the HUD (2bpp, $9AB200) in the pause screen's copy of its palettes.
@@ -1469,6 +1477,19 @@ static void DrawHudTile(Surface s, int x, int y, uint16_t e) {
     for (int px = 0; px < 8; px++) {
       const int bit = (e & 0x4000) ? px : 7 - px, c = (row[0] >> bit & 1) | (row[1] >> bit & 1) << 1;
       if (c) UiFillRect(s, x + px, y + py, 1, 1, Bgr555ToRgb(pal[c]));
+    }
+  }
+}
+
+static void DrawHudTileScaled(Surface s, int x, int y, int size, uint16_t e) {
+  const uint8_t *gfx = RomPtr(0x9AB200 + (e & 0x3FF) * 16);
+  const uint16_t *pal = (const uint16_t *)RomPtr(0xB6F000 + (e >> 10 & 7) * 8);
+  for (int yy = 0; yy < size; yy++) {
+    const int py = yy * 8 / size;
+    const uint8_t *row = gfx + ((e & 0x8000) ? 7 - py : py) * 2;
+    for (int xx = 0; xx < size; xx++) {
+      const int px = xx * 8 / size, bit = (e & 0x4000) ? px : 7 - px, c = (row[0] >> bit & 1) | (row[1] >> bit & 1) << 1;
+      if (c) UiFillRect(s, x + xx, y + yy, 1, 1, Bgr555ToRgb(pal[c]));
     }
   }
 }
@@ -1500,14 +1521,66 @@ static uint32_t HudBarKey(void) {
   return h;
 }
 
+static void DrawHudItem(Surface s, int i, int x, int y) {
+  const int w = kHudIcons[i].w;
+  for (int k = 0; k < w * kHudIcons[i].h; k++)   // palette 5, 4 when selected, as ToggleHudItemHighlight
+    DrawHudTileScaled(s, x + k % w * kHudBig, y + k / w * kHudBig, kHudBig,
+                      HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k]);
+}
+
+// OPTIONS -> HUD LAYOUT, on the MAP page: the energy and the weapons in a column on the right, the weapons in rows
+// easy to tap, their counts beside them.
+static void DrawHudSide(Surface s) {
+  UiFillRect(s, kSideX, kSideY0, kSideW, 212 - kSideY0, RGB(0, 0, 0));
+  if (!samus_max_health) return;
+  for (int i = 0; i < 14 && i < samus_max_health / 100; i++)
+    DrawHudTile(s, kSideX + 6 + i % 7 * 8, kSideY0 + (i < 7 ? 8 : 0), i < samus_health / 100 ? 0x2831 : 0x3430);
+  if (!TabWarn() || TabBright()) {   // low energy: it blinks
+    unsigned v = samus_health % 100;
+    for (int d = 1; d >= 0; d--, v /= 10) DrawHudTileScaled(s, kSideX + 6 + d * 16, kSideY0 + 20, 16, (uint16_t)(0x2C00 | (v % 10 + 9) % 10));
+  }
+  if (reserve_health_mode == 1) {
+    static const uint16_t kAuto[6] = { 0x3C33, 0x3C46, 0x3C47, 0x3C48, 0xBC33, 0xBC46 };
+    for (int i = 0; i < 6; i++)
+      DrawHudTile(s, kSideX + 44 + i % 2 * 8, kSideY0 + 16 + i / 2 * 8, samus_reserve_health ? kAuto[i] : (uint16_t)(kAuto[i] & ~0x1000));
+  }
+  const unsigned ammo[3] = { samus_missiles, samus_super_missiles, samus_power_bombs };
+  for (int i = 0, n = 0; i < kHudBarItems; i++) {
+    if (!HudBarHas(i)) continue;
+    const int y = kSideItemY + n++ * kSideItemH;
+    DrawHudItem(s, i, kSideX + 4, y + 2);
+    if (i < 3) DrawHudNumber(s, kSideX + 4 + kHudIcons[i].w * kHudBig + 2, y + 10, i == 0 ? 3 : 2, ammo[i]);
+  }
+}
+
+static void SideHudTouch(int y) {
+  if (y >= kSideY0 + 14 && y < kSideY0 + 40 && samus_max_reserve_health) {
+    Hud_ToggleReserveMode();
+    return;
+  }
+  for (int i = 0, n = 0; i < kHudBarItems; i++) {
+    if (!HudBarHas(i)) continue;
+    const int y0 = kSideItemY + n++ * kSideItemH;
+    if (y >= y0 - 1 && y < y0 + kSideItemH - 1) {
+      HudItemTap(kSmHudMissiles + i);
+      return;
+    }
+  }
+}
+
 static void DrawHudBar(Surface s) {
-  UiFillRect(s, 0, 0, SCREEN_W, kHudBarH, RGB(0, 0, 0));
+  const bool side = SideHud();
+  UiFillRect(s, side ? kSideX : 0, 0, side ? kSideW : SCREEN_W, side ? kSideY0 : kHudBarH, RGB(0, 0, 0));
   g_hud_bar_key = HudBarKey();
   DrawSystemStatus(s);
   int fx = 262;   // things that are on whatever tab is shown
   if (SceneRec_Active()) UiDrawText(s, fx, 21, 1, COL_BAD, "REC"), fx += 20;
   if (Debug_PerfRecording()) UiDrawText(s, fx, 21, 1, COL_BAD, "PRF"), fx += 20;
   if (g_cheats.invincible || g_cheats.max_mode) UiDrawText(s, fx, 21, 1, COL_WARN, "CHT");
+  if (side) {
+    DrawHudSide(s);
+    return;
+  }
   if (!samus_max_health) return;   // no game yet
   for (int i = 0; i < 14 && i < samus_max_health / 100; i++)
     DrawHudTile(s, 12 + i % 7 * 8, i < 7 ? 12 : 4, i < samus_health / 100 ? 0x2831 : 0x3430);
@@ -1524,10 +1597,8 @@ static void DrawHudBar(Surface s) {
   const unsigned ammo[3] = { samus_missiles, samus_super_missiles, samus_power_bombs };
   for (int i = 0; i < kHudBarItems; i++) {
     if (!HudBarHas(i)) continue;
-    const int w = kHudIcons[i].w;
-    for (int k = 0; k < w * kHudIcons[i].h; k++)   // palette 5, 4 when selected, as ToggleHudItemHighlight
-      DrawHudTile(s, kHudBarX[i] + k % w * 8, 4 + k / w * 8, HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k]);
-    if (i < 3) DrawHudNumber(s, kHudBarX[i], 21, i == 0 ? 3 : 2, ammo[i]);
+    DrawHudItem(s, i, kHudBarX[i], 0);
+    if (i < 3) DrawHudNumber(s, kHudBarX[i] + (kHudIcons[i].w * kHudBig - (i == 0 ? 24 : 16)) / 2, 24, i == 0 ? 3 : 2, ammo[i]);
   }
 }
 
@@ -1537,7 +1608,7 @@ static void HudBarTouch(int x) {
     return;
   }
   for (int i = 0; i < kHudBarItems; i++) {
-    if (x < kHudBarX[i] - 4 || x >= kHudBarX[i] + kHudIcons[i].w * 8 + 4 || !HudBarHas(i)) continue;
+    if (x < kHudBarX[i] - 3 || x >= kHudBarX[i] + kHudIcons[i].w * kHudBig + 3 || !HudBarHas(i)) continue;
     HudItemTap(kSmHudMissiles + i);
     return;
   }
@@ -1565,6 +1636,39 @@ static void DrawNavButtons(Surface s, int shown) {
 enum { kEqTanks = 0, kEqBeams = 2, kEqSuits = 7, kEqBoots = 13, kEqCount = 16 };   // what can be picked; the right column from kEqSuits
 #define EQ_X0 32            // where the screen's tilemap goes
 #define EQ_Y0 (-8)
+#define EQ_LX (EQ_X0 - 8)   // its left part and Samus: 8 px to the left, for the bigger boxes on the right
+
+// The boxes of things to pick, half as big again as the game's (their item rows 12 px high, their letters 12 px wide),
+// in place of the tilemap's rows r0-r1 and columns c0-c1 (whole boxes, borders included). Samus and the reserve's box
+// keep the game's size; the lines from her to the boxes bend to where the rows went.
+typedef struct { int r0, r1, c0, c1, x, y; } EqBox;
+static const EqBox kEqBoxes[] = {
+  { 8, 11, 20, 30, 188, 41 },    // SUIT
+  { 12, 17, 20, 30, 188, 81 },   // MISC
+  { 18, 22, 20, 30, 188, 145 },  // BOOTS
+  { 15, 21, 3, 9, 28, 108 },     // BEAM
+};
+enum { kEqBoxCount = 4, kEqBig = 12 };
+
+static const EqBox *EqBoxAt(int row, int col) {
+  for (int i = 0; i < kEqBoxCount; i++) {
+    const EqBox *b = &kEqBoxes[i];
+    if (row >= b->r0 && row <= b->r1 && col >= b->c0 && col <= b->c1) return b;
+  }
+  return NULL;
+}
+
+// Where the tilemap's cell is drawn: 8x8, 8x12 (a box's side), 12x8 (its top or bottom) or 12x12 (inside it).
+static Rect EqCellRect(int row, int col) {
+  const EqBox *b = EqBoxAt(row, col);
+  if (!b) return (Rect){ EQ_LX + col * 8, EQ_Y0 + row * 8, 8, 8 };
+  Rect r;
+  r.x = b->x + (col == b->c0 ? 0 : 8 + (col - b->c0 - 1) * kEqBig);
+  r.w = col == b->c0 || col == b->c1 ? 8 : kEqBig;
+  r.y = b->y + (row == b->r0 ? 0 : 8 + (row - b->r0 - 1) * kEqBig);
+  r.h = row == b->r0 || row == b->r1 ? 8 : kEqBig;
+  return r;
+}
 
 #if DEBUG_TOOLS
 static bool g_status_tools;   // the old STATUS page, with the cheats
@@ -1578,7 +1682,8 @@ static bool MenuTab(void) { return g_tab == TAB_OPTIONS || g_tab == TAB_STATES |
 static bool GamePage(void) { return g_tab == TAB_MAP || SamusPage() || MenuTab(); }   // the pages with the game's HUD and its buttons
 
 static int g_eq_sel;
-static struct { bool valid; int x, y, id, step; Rect r; uint32_t under[kSmSpriteMaxW * kSmSpriteMaxH]; } g_eq_cursor;
+enum { kEqCurMaxW = kSmSpriteMaxW * 3 / 2, kEqCurMaxH = kSmSpriteMaxH * 3 / 2 };   // the cursor, as big as the boxes' rows
+static struct { bool valid, big; int x, y, id, step; Rect r; uint32_t under[kEqCurMaxW * kEqCurMaxH]; } g_eq_cursor;
 
 static uint16_t EqWord(uint32_t table, int i) { return ((const uint16_t *)RomPtr(table))[i]; }
 static int EqCategory(int k) { return k >= kEqBoots ? 3 : k >= kEqSuits ? 2 : k >= kEqBeams ? 1 : 0; }
@@ -1608,7 +1713,8 @@ static bool EqHas(int k) {
 
 static Rect EqRect(int k) {
   const int c = EqCell(k);
-  return (Rect){ EQ_X0 + c % 32 * 8, EQ_Y0 + c / 32 * 8, EqLen(k) * 8, k == 1 ? 24 : 8 };   // the reserve: down to its tanks
+  const Rect r = EqCellRect(c / 32, c % 32);
+  return (Rect){ r.x, r.y, EqLen(k) * r.w, k == 1 ? 24 : r.h };   // the reserve: down to its tanks
 }
 
 static void EqUse(int k) {
@@ -1648,7 +1754,7 @@ static void SamusTouch(int x, int y) {
     return;
   }
 #endif
-  int best = -1, best_d = 0;   // the rows are 8 px high: the nearest one takes it
+  int best = -1, best_d = 0;   // the rows are 8 or 12 px high: the nearest one takes it
   for (int k = 0; k < kEqCount; k++) {
     const Rect r = EqRect(k);
     const int d = y < r.y ? r.y - y : y >= r.y + r.h ? y - (r.y + r.h - 1) : 0;
@@ -1683,19 +1789,23 @@ static void PadSamus(int pressed) {
 
 // A sprite in the palette the pause screen makes glow, at `step` (0-13) of it.
 enum { kGlowSteps = 14 };
-static void DrawGlowSprite(Surface s, int x, int y, int id, int step) {
+// `big`: half as big again, from (x, y) (the boxes' rows, kEqBig).
+static void DrawGlowSpriteAs(Surface s, int x, int y, int id, int step, bool big) {
   static SmMapSprite spr;
   if (!SmMap_RenderSprite(id, 0x0600, &spr)) return;
   const uint16_t *base = (const uint16_t *)RomPtr(0xB6F000 + 11 * 32), *glow = (const uint16_t *)RomPtr(0x82A987) + step * 16;
-  for (int yy = 0; yy < spr.h; yy++)
-    for (int xx = 0; xx < spr.w; xx++) {
-      uint16_t c = spr.px[yy * kSmSpriteMaxW + xx];
+  const int num = big ? 3 : 1, den = big ? 2 : 1;
+  for (int yy = 0; yy < spr.h * num / den; yy++)
+    for (int xx = 0; xx < spr.w * num / den; xx++) {
+      uint16_t c = spr.px[(yy * den / num) * kSmSpriteMaxW + xx * den / num];
       if (!c) continue;
       for (int i = 1; i < 16; i++)
         if ((base[i] & 0x7FFF) == (c & 0x7FFF)) { c = glow[i]; break; }
-      UiFillRect(s, x + spr.x0 + xx, y + spr.y0 + yy, 1, 1, Bgr555ToRgb(c));
+      UiFillRect(s, x + spr.x0 * num / den + xx, y + spr.y0 * num / den + yy, 1, 1, Bgr555ToRgb(c));
     }
 }
+
+static void DrawGlowSprite(Surface s, int x, int y, int id, int step) { DrawGlowSpriteAs(s, x, y, id, step, false); }
 
 static int GlowStep(uint32_t frames) { return (int)(frames / 4 % kGlowSteps); }
 
@@ -1703,8 +1813,8 @@ static int GlowStep(uint32_t frames) { return (int)(frames / 4 % kGlowSteps); }
 static void EqCursorSet(Surface s, int step) {
   const Rect r = g_eq_cursor.r;
   for (int x = 0; x < r.w; x++)
-    for (int y = 0; y < r.h; y++) s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))] = g_eq_cursor.under[x * kSmSpriteMaxH + y];
-  DrawGlowSprite(s, g_eq_cursor.x, g_eq_cursor.y, g_eq_cursor.id, step);
+    for (int y = 0; y < r.h; y++) s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))] = g_eq_cursor.under[x * kEqCurMaxH + y];
+  DrawGlowSpriteAs(s, g_eq_cursor.x, g_eq_cursor.y, g_eq_cursor.id, step, g_eq_cursor.big);
   g_eq_cursor.step = step;
 }
 
@@ -1713,15 +1823,106 @@ static void EqCursorInit(Surface s, int step) {
   const int cat = EqCategory(g_eq_sel);
   const uint16_t *at = (const uint16_t *)RomPtr(0x820000 | EqWord(0x82C18E, cat)) + 2 * EqIndex(g_eq_sel);
   g_eq_cursor.id = EqWord(0x82C202, cat);
-  g_eq_cursor.x = EQ_X0 + at[0] - 1, g_eq_cursor.y = EQ_Y0 + at[1] - 1;
+  {   // where the game puts it beside the name, moved with the name's cell
+    const int c = EqCell(g_eq_sel);
+    const Rect cell = EqCellRect(c / 32, c % 32);
+    g_eq_cursor.big = cell.h > 8;
+    const int num = g_eq_cursor.big ? 3 : 1, den = g_eq_cursor.big ? 2 : 1;
+    g_eq_cursor.x = cell.x + ((at[0] - 1) - c % 32 * 8) * num / den;
+    g_eq_cursor.y = cell.y + ((at[1] - 1) - c / 32 * 8) * num / den;
+  }
   if (!SmMap_RenderSprite(g_eq_cursor.id, 0x0600, &spr)) return;
-  const Rect r = { g_eq_cursor.x + spr.x0, g_eq_cursor.y + spr.y0, spr.w, spr.h };
+  const int num = g_eq_cursor.big ? 3 : 1, den = g_eq_cursor.big ? 2 : 1;
+  const Rect r = { g_eq_cursor.x + spr.x0 * num / den, g_eq_cursor.y + spr.y0 * num / den, spr.w * num / den, spr.h * num / den };
   if (r.x < 0 || r.y < 0 || r.x + r.w > SCREEN_W || r.y + r.h > SCREEN_H) return;
   g_eq_cursor.r = r;
   for (int x = 0; x < r.w; x++)
-    for (int y = 0; y < r.h; y++) g_eq_cursor.under[x * kSmSpriteMaxH + y] = s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))];
+    for (int y = 0; y < r.h; y++) g_eq_cursor.under[x * kEqCurMaxH + y] = s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))];
   g_eq_cursor.valid = true;
   EqCursorSet(s, step);
+}
+
+// A pause screen tile stretched to w x h.
+static void DrawPauseTileScaled(Surface s, int x, int y, int w, int h, uint16_t entry) {
+  uint16_t px[64];
+  SmMap_TilePixels(entry, px);
+  for (int yy = 0; yy < h; yy++)
+    for (int xx = 0; xx < w; xx++) {
+      const uint16_t c = px[(yy * 8 / h) * 8 + xx * 8 / w];
+      if (c) UiFillRect(s, x + xx, y + yy, 1, 1, Bgr555ToRgb(c));
+    }
+}
+
+// The row of tile 0x154 (a box's side with a line leaving it, at its outer column) where the line is: its 5th, or
+// its 4th flipped upside down. The colour is that line's: the outer column's pixel there.
+static int EqStubRow(uint16_t entry, bool right, uint16_t *col) {
+  uint16_t px[64];
+  SmMap_TilePixels(entry, px);
+  const int y = (entry & 0x8000) ? 3 : 4;
+  *col = px[y * 8 + (right ? 7 : 0)];
+  return *col ? y : -1;
+}
+
+// The equipment screen's tilemap rows 6-24: the boxes bigger (kEqBoxes), the rest as the game draws it.
+static void DrawEqMap(Surface s, const uint16_t *map) {
+  for (int row = 6; row < 25; row++)
+    for (int col = 0; col < 32; col++) {
+      const uint16_t e = map[row * 32 + col];
+      const EqBox *b = EqBoxAt(row, col);
+      if (b && (row == b->r0 || row == b->r1) && col != b->c0 && col != b->c1) continue;   // below, as one
+      if ((e & 0x3FF) <= 1) continue;
+      const Rect r = EqCellRect(row, col);
+      if (r.w == 8 && r.h == 8) DrawPauseTile(s, r.x, r.y, e);
+      else DrawPauseTileScaled(s, r.x, r.y, r.w, r.h, e);
+    }
+  for (int i = 0; i < kEqBoxCount; i++) {
+    const EqBox *b = &kEqBoxes[i];
+    const int x0 = b->x + 8, w = (b->c1 - b->c0 - 1) * kEqBig;
+    // The top: the title at the game's size in the middle, the line stretched on both sides of it.
+    for (int k = 0; k < 2; k++) {
+      const int row = k ? b->r1 : b->r0, y = EqCellRect(row, b->c0).y;
+      int first = -1, last = -1;
+      uint16_t line = 0;
+      for (int col = b->c0 + 1; col < b->c1; col++) {
+        const uint16_t e = map[row * 32 + col];
+        if ((e & 0x3FF) == 0x142) { if (!line) line = e; continue; }
+        if (first < 0) first = col;
+        last = col;
+      }
+      if (!line) line = (uint16_t)((map[row * 32 + b->c0] & 0xFC00) | 0x142);
+      const int tw = first < 0 ? 0 : (last - first + 1) * 8, tx = x0 + (w - tw) / 2;
+      if (tw) {
+        DrawPauseTileScaled(s, x0, y, tx - x0, 8, line);
+        DrawPauseTileScaled(s, tx + tw, y, x0 + w - tx - tw, 8, line);
+        for (int col = first; col <= last; col++)
+          if ((map[row * 32 + col] & 0x3FF) > 1) DrawPauseTile(s, tx + (col - first) * 8, y, map[row * 32 + col]);
+      } else {
+        DrawPauseTileScaled(s, x0, y, w, 8, line);
+      }
+    }
+    // The lines from Samus: from where the game's box had its side (the line's end) to where it is now.
+    const bool left_box = b->c1 < 12;
+    const int edge = left_box ? b->c1 : b->c0;
+    for (int row = b->r0 + 1; row < b->r1; row++) {
+      uint16_t col_px;
+      const uint16_t e = map[row * 32 + edge];
+      if ((e & 0x3FF) != 0x154) continue;
+      const int py = EqStubRow(e, left_box, &col_px);
+      if (py < 0) continue;
+      const Rect now = EqCellRect(row, edge);
+      const int y_old = EQ_Y0 + row * 8 + py, y_new = now.y + py * now.h / 8;
+      const uint32_t c = Bgr555ToRgb(col_px);
+      const int ya = y_old < y_new ? y_old : y_new, yb = y_old < y_new ? y_new : y_old;
+      if (left_box) {
+        UiFillRect(s, now.x + now.w, ya, 1, yb - ya + 1, c);
+      } else {   // Samus's side at EQ_LX + 20 * 8; the box's at now.x
+        const int from = EQ_LX + 20 * 8, mid = (from + now.x) / 2;
+        UiFillRect(s, from, y_old, mid - from + 1, 1, c);
+        UiFillRect(s, mid, ya, 1, yb - ya + 1, c);
+        UiFillRect(s, mid, y_new, now.x - mid, 1, c);
+      }
+    }
+  }
 }
 
 static void EqPalette(uint16_t *e, int n, uint16_t pal) {   // ChangePaletteValues
@@ -1768,21 +1969,19 @@ static void DrawSamus(Surface s) {
 
   DrawMapFrame(s, "SAMUS", false);
   DrawMapGrid(s, 0, 0);
-  for (int row = 6; row < 25; row++)
-    for (int col = 0; col < 32; col++)
-      if ((map[row * 32 + col] & 0x3FF) > 1) DrawPauseTile(s, EQ_X0 + col * 8, EQ_Y0 + row * 8, map[row * 32 + col]);
+  DrawEqMap(s, map);
 
   // The reserve tanks (EquipmentScreenDisplayReserveTankAmount).
   if (samus_max_reserve_health) {
     const int tanks = samus_max_reserve_health / 100, full = reserve / 100, part = reserve % 100;
     int i = 0;
-    for (; i < full && i < 4; i++) DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1B, 0);
+    for (; i < full && i < 4; i++) DrawGlowSprite(s, EQ_LX + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1B, 0);
     if (part && i < 4) {
       const int at = part / 14;
-      DrawGlowSprite(s, EQ_X0 + 0x18 + i++ * 8, EQ_Y0 + 0x5F, 0x20 + (at < 4 && part % 14 ? at + 1 : at), 0);
+      DrawGlowSprite(s, EQ_LX + 0x18 + i++ * 8, EQ_Y0 + 0x5F, 0x20 + (at < 4 && part % 14 ? at + 1 : at), 0);
     }
-    for (; i < tanks && i < 4; i++) DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x20, 0);
-    DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1F, 0);
+    for (; i < tanks && i < 4; i++) DrawGlowSprite(s, EQ_LX + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x20, 0);
+    DrawGlowSprite(s, EQ_LX + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1F, 0);
   }
 
   {   // the game's time, on the frame's bottom edge
@@ -2165,7 +2364,7 @@ void BottomUi_MapStationUsed(void) {
 typedef enum {
   OPT_PACING, OPT_AUDIO, OPT_FPS, OPT_LANGUAGE, OPT_DISPLAY, OPT_WIDE, OPT_AUTO_UPDATE, OPT_CHANNEL,
   OPT_UPDATES, OPT_HUD, OPT_NOTES, OPT_SPOILERS, OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_CHARGE_PULL, OPT_AUTO_RUN,
-  OPT_HUD_SPREAD, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_REDUX_LIST, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
+  OPT_HUD_SPREAD, OPT_HUD_SIDE, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_REDUX_LIST, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
 } OptCell;
 
 // Each setting's name (kStrCount: FPS, the same in every language) and what it does.
@@ -2179,6 +2378,7 @@ static const struct { UiStr label, info; } kOpts[OPT_COUNT] = {
   [OPT_CONTROLS] = { kStrControls, kStrOptInfoControls }, [OPT_BUTTONS] = { kStrOptButtons, kStrOptInfoHelp },
   [OPT_AUTO_BOMB] = { kStrAutoBomb, kStrOptInfoAutoBomb }, [OPT_CHARGE_PULL] = { kStrChargePull, kStrOptInfoChargePull },
   [OPT_AUTO_RUN] = { kStrAutoRun, kStrOptInfoAutoRun }, [OPT_HUD_SPREAD] = { kStrHudSpread, kStrOptInfoHudSpread },
+  [OPT_HUD_SIDE] = { kStrHudLayout, kStrOptInfoHudLayout },
   [OPT_HEAVY] = { kStrHeavy, kStrOptInfoHeavy }, [OPT_AIR_SPIN] = { kStrAirSpin, kStrOptInfoAirSpin },
   [OPT_AUTO_SPACE] = { kStrAutoSpace, kStrOptInfoAutoSpace }, [OPT_REDUX] = { kStrRedux, kStrOptInfoRedux },
   [OPT_REDUX_LIST] = { kStrOptReduxList, kStrOptInfoRedux }, [OPT_VOLUME] = { kStrVolume, kStrOptInfoVolume },
@@ -2190,7 +2390,7 @@ enum { kPageControls, kPagePlay, kPageScreen, kPageSound, kPageGeneral, kMenuPag
 static const struct { UiStr title; const char *en; int n; uint8_t opt[7]; } kPages[kMenuPages] = {
   [kPageControls] = { kStrControls, "CONTROLS", 6, { OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_AUTO_RUN, OPT_AIR_SPIN, OPT_AUTO_SPACE } },
   [kPagePlay] = { kStrOptPlay, "PLAY", 4, { OPT_CHARGE_PULL, OPT_HEAVY, OPT_REDUX, OPT_REDUX_LIST } },
-  [kPageScreen] = { kStrOptScreen, "SCREEN", 6, { OPT_DISPLAY, OPT_WIDE, OPT_HUD_SPREAD, OPT_HUD, OPT_FPS, OPT_PACING } },
+  [kPageScreen] = { kStrOptScreen, "SCREEN", 7, { OPT_DISPLAY, OPT_WIDE, OPT_HUD_SPREAD, OPT_HUD, OPT_HUD_SIDE, OPT_FPS, OPT_PACING } },
   [kPageSound] = { kStrOptSound, "SOUND", 4, { OPT_AUDIO, OPT_VOLUME, OPT_MUSIC, OPT_SFX } },
   [kPageGeneral] = { kStrOptGeneral, "GENERAL", 7, { OPT_LANGUAGE, OPT_SPOILERS, OPT_AUTO_UPDATE, OPT_CHANNEL, OPT_UPDATES, OPT_NOTES, OPT_RESET } },
 };
@@ -2322,7 +2522,9 @@ static const char *OptValue(int opt, bool *dim) {
   case OPT_LANGUAGE: return UiLang_Name(g_ui_lang);
   case OPT_DISPLAY: return Tr(g_ui.pixel_perfect ? kStrPixelP : kStrScaled);
   case OPT_WIDE: *dim = !g_ui.wide; return Tr(g_ui.wide ? kStrViewWide : kStrViewOriginal);
-  case OPT_HUD: *dim = !g_ui.hud_auto_hide; return Tr(g_ui.hud_auto_hide ? kStrHudHidden : kStrHudShown);
+  case OPT_HUD: *dim = !g_ui.hud_auto_hide;
+    return Tr(g_ui.hud_auto_hide == 2 ? kStrHudBottomOnly : g_ui.hud_auto_hide ? kStrHudHidden : kStrHudShown);
+  case OPT_HUD_SIDE: *dim = !g_ui.hud_side; return Tr(g_ui.hud_side ? kStrHudSide : kStrHudTop);
   case OPT_CONTROLS: return Tr(ModernControls_On() ? kStrModern : kStrClassic);
   case OPT_AUTO_UPDATE: *dim = !g_ui.auto_update; return Tr(g_ui.auto_update ? kStrAuto : kStrNo);
   case OPT_CHANNEL: return Tr(g_ui.update_beta ? kStrChanBeta : kStrChanStable);
@@ -2435,7 +2637,8 @@ static void OptChange(int opt, int dir) {
     g_ui.update_beta = !g_ui.update_beta;
     Updater_SetBeta(g_ui.update_beta);
     break;
-  case OPT_HUD: g_ui.hud_auto_hide = !g_ui.hud_auto_hide; break;
+  case OPT_HUD: g_ui.hud_auto_hide = (g_ui.hud_auto_hide + 1) % 3; break;
+  case OPT_HUD_SIDE: g_ui.hud_side = !g_ui.hud_side; break;
   case OPT_CONTROLS: SetControls(!ModernControls_On()); break;
   case OPT_BUTTONS: OpenControlsHelp(); break;
   case OPT_AUTO_BOMB: AutoBomb_Set(!AutoBomb_On()); break;
@@ -3895,7 +4098,7 @@ static void DrawUnlockNotice(Surface s) {
 #define CONFIG_PATH "config.ini"
 
 typedef struct {
-  int tab, pacing, audio, fps_overlay, pixel_perfect, wide, language, map_zoom, auto_update, update_beta, hud_hide, spoilers,
+  int tab, pacing, audio, fps_overlay, pixel_perfect, wide, language, map_zoom, auto_update, update_beta, hud_hide, hud_side, spoilers,
       controls, missile, auto_bomb, charge_pull, auto_run, hud_spread, heavy, air_spin, auto_space, redux, volume, music_volume, sfx_volume;
   unsigned mapping;   // ModernControls_MappingKey
   unsigned classic[kClassicButtons];   // the original scheme's buttons (GameSettings_Buttons), all 0 while there is no setting
@@ -3906,7 +4109,7 @@ typedef struct {
 
 static SavedOptions CurrentOptions(void) {
   SavedOptions o = { g_tab, g_ui.pacing, g_ui.audio_on, g_ui.fps_overlay,
-                     g_ui.pixel_perfect, g_ui.wide, g_ui_lang, g_map_zoom, g_ui.auto_update, g_ui.update_beta, g_ui.hud_auto_hide,
+                     g_ui.pixel_perfect, g_ui.wide, g_ui_lang, g_map_zoom, g_ui.auto_update, g_ui.update_beta, g_ui.hud_auto_hide, g_ui.hud_side,
                      g_show_spoilers, ModernControls_On(), ModernControls_Missile(), AutoBomb_On(), g_rtl_charge_pull, AutoRun_On(), g_ui.hud_spread, g_rtl_heavy_physics, g_rtl_air_spin, g_rtl_auto_space_jump, g_rtl_redux,
                      g_ui.volume, g_ui.music_volume, g_ui.sfx_volume, ModernControls_MappingKey(),
                      { 0 }, 0, 0, g_debug_log, g_debug_log_direct, g_debug_ftp };
@@ -3928,10 +4131,10 @@ static void SaveConfig(void) {
   g_saved_options = o;
   fprintf(f, "# Super Metroid 3DS options (written by the bottom screen)\n");
   fprintf(f, "tab=%d\npacing=%d\naudio=%d\nfps_overlay=%d\npixel_perfect=%d\nwide=%d\n"
-          "language=%s\nmap_zoom=%d\nauto_update=%d\nupdate_beta=%d\nhud_auto_hide=%d\nspoilers=%d\ncontrols=%s\nmodern_missile=%d\nauto_bomb_jump=%d\ncharge_pull=%d\nauto_run=%d\nhud_spread=%d\nheavy_physics=%d\nair_spin=%d\nauto_space_jump=%d\nredux=%d\n"
+          "language=%s\nmap_zoom=%d\nauto_update=%d\nupdate_beta=%d\nhud_auto_hide=%d\nhud_side=%d\nspoilers=%d\ncontrols=%s\nmodern_missile=%d\nauto_bomb_jump=%d\ncharge_pull=%d\nauto_run=%d\nhud_spread=%d\nheavy_physics=%d\nair_spin=%d\nauto_space_jump=%d\nredux=%d\n"
           "volume=%d\nmusic_volume=%d\nsfx_volume=%d\n",
           o.tab, o.pacing, o.audio, o.fps_overlay, o.pixel_perfect, o.wide,
-          UiLang_Code(o.language), o.map_zoom, o.auto_update, o.update_beta, o.hud_hide, o.spoilers,
+          UiLang_Code(o.language), o.map_zoom, o.auto_update, o.update_beta, o.hud_hide, o.hud_side, o.spoilers,
           o.controls ? "modern" : "classic", o.missile, o.auto_bomb, o.charge_pull, o.auto_run, o.hud_spread, o.heavy, o.air_spin, o.auto_space, o.redux,
           o.volume, o.music_volume, o.sfx_volume);
   // The modern buttons: each action's face button, and the action each weapon rides on (R + that button)
@@ -4034,7 +4237,8 @@ static void LoadConfig(void) {
     else if (!strcmp(key, "wide")) g_ui.wide = v != 0;
     else if (!strcmp(key, "auto_update")) g_ui.auto_update = v != 0;
     else if (!strcmp(key, "update_beta")) g_ui.update_beta = v != 0;
-    else if (!strcmp(key, "hud_auto_hide")) g_ui.hud_auto_hide = v != 0;
+    else if (!strcmp(key, "hud_auto_hide")) g_ui.hud_auto_hide = v < 0 ? 0 : v > 2 ? 2 : v;
+    else if (!strcmp(key, "hud_side")) g_ui.hud_side = v != 0;
     else if (!strcmp(key, "spoilers")) g_show_spoilers = v != 0;
     else if (!strcmp(key, "modern_missile")) ModernControls_SetMissile(v);
     else if (!strcmp(key, "auto_bomb_jump")) AutoBomb_Set(v != 0);
@@ -4095,7 +4299,11 @@ static void TouchDownImpl(int x, int y) {
   }
 #endif
   if (GamePage()) {   // no tab bar there: the HUD at the top and the buttons at the bottom, but under a window
-    if (g_modal == MODAL_NONE && y < 26) {
+    if (g_modal == MODAL_NONE && SideHud() && x >= kSideX && y >= kSideY0 && y < 210) {
+      SideHudTouch(y);
+      return;
+    }
+    if (g_modal == MODAL_NONE && y < 26 && !SideHud()) {
       HudBarTouch(x);
       return;
     }
@@ -4487,6 +4695,7 @@ static void DrawPointer(Surface s) {
 
 int BottomUi_HudHidden(void) {
   if (!g_ui.hud_auto_hide) return 0;
+  if (g_ui.hud_auto_hide == 2) return 3;
   return g_tab == TAB_MAP ? 3 : g_tab == TAB_STATUS || GamePage() ? 1 : 0;   // the MAP page has the status half too
 }
 
@@ -4687,7 +4896,7 @@ static void LiveUpdate(const UiPerf *p) {
   } else if (GamePage()) {   // the HUD and the mark or cursor on different frames: a part is one rectangle
     if (HudBarKey() != g_hud_bar_key) {
       DrawHudBar(s);
-      PartAdd((Rect){ 0, 0, SCREEN_W, kHudBarH });
+      PartAdd(SideHud() ? (Rect){ kSideX, 0, kSideW, 212 } : (Rect){ 0, 0, SCREEN_W, kHudBarH });
     } else if (g_tab == TAB_STATUS) {
       if (g_eq_cursor.valid && !g_part && GlowStep(p->frames) != g_eq_cursor.step) {
         EqCursorSet(s, GlowStep(p->frames));
