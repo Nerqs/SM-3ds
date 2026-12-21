@@ -252,9 +252,6 @@ UP / DOWN: CHOOSE   A: GO   B: BACK TO THE INTRO = AMUNT / AVALL: TRIAR   A: ANA
 # START held the game: over the dimmed top screen, the buttons of the bottom one (65 characters a line; PAUSED in the
 # game's own letters: A-Z and digits, accents are dropped).
 PAUSED = PAUSA
-D-PAD: MOVE   A: ZOOM   B: SAMUS   X / Y: AREA   SELECT: ITEMS = CREUETA: MOURE  A: ZOOM  B: SAMUS  X/Y: ÀREA  SELECT: OBJECTES
-D-PAD: POINTER   A: TAP   B: BACK = CREUETA: PUNTER  A: TOCAR  B: TORNAR
-L / R: PAGE   START: BACK TO THE GAME = L/R: PÀGINA  START: TORNAR AL JOC
 
 [items]
 # The Status tab's short names: an item fits 11 characters, a beam 8, ammo 7, an area code 3.

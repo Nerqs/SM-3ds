@@ -48,7 +48,7 @@ typedef enum {
   kStrIntroSkipHint, kStrIntroSkipTitle, kStrIntroSkipCeres, kStrIntroSkipCeresNote, kStrIntroSkipZebes, kStrIntroSkipZebesNote, kStrIntroSkipKeys, kStrChargePull, kStrAutoRun, kStrHudSpread, kStrHeavy, kStrAirSpin, kStrAutoSpace, kStrRedux, kStrVolume, kStrMusic, kStrSfx, kStrOptSound, kStrOptGeneral, kStrOptScreen, kStrOptPlay, kStrOptUpdates,
   kStrOptInfoNone, kStrOptInfoLanguage, kStrOptInfoAudio, kStrOptInfoSpoilers, kStrOptInfoDisplay, kStrOptInfoView, kStrOptInfoHud, kStrOptInfoFps, kStrOptInfoPacing, kStrOptInfoControls, kStrOptInfoHelp, kStrOptInfoAutoBomb, kStrOptInfoChargePull, kStrOptInfoAutoRun, kStrOptInfoHudSpread, kStrOptInfoHeavy, kStrOptInfoAirSpin, kStrOptInfoAutoSpace, kStrOptInfoRedux, kStrOptInfoVolume, kStrOptInfoMusic, kStrOptInfoSfx, kStrOptInfoAutoUpdate, kStrOptInfoChannel, kStrOptInfoUpdates, kStrOptInfoNotes, kStrOptInfoReset,
   kStrDspTitle, kStrDspMissing, kStrDspDamaged, kStrDspWhy1, kStrDspWhy2, kStrDspExtract, kStrDspSkip, kStrDspWorking, kStrDspDone, kStrDspFailed,
-  kStrPaused, kStrPauseMapKeys, kStrPausePointerKeys, kStrPauseKeys,
+  kStrPaused,
   kStrCount
 } UiStr;
 

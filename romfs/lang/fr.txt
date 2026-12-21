@@ -252,9 +252,6 @@ UP / DOWN: CHOOSE   A: GO   B: BACK TO THE INTRO = HAUT / BAS : CHOISIR   A : AL
 # START held the game: over the dimmed top screen, the buttons of the bottom one (65 characters a line; PAUSED in the
 # game's own letters: A-Z and digits, accents are dropped).
 PAUSED = PAUSE
-D-PAD: MOVE   A: ZOOM   B: SAMUS   X / Y: AREA   SELECT: ITEMS = CROIX : BOUGER  A : ZOOM  B : SAMUS  X/Y : ZONE  SELECT : OBJETS
-D-PAD: POINTER   A: TAP   B: BACK = CROIX : POINTEUR  A : TOUCHER  B : RETOUR
-L / R: PAGE   START: BACK TO THE GAME = L/R : PAGE  START : RETOUR AU JEU
 
 [items]
 # The Status tab's short names: an item fits 11 characters, a beam 8, ammo 7, an area code 3.

@@ -81,7 +81,7 @@ enum { kMap = 0, kStatus = 1, kStates = 2, kAchievements = 3, kOptions = 4, kDeb
 static int g_shown_tab = kStatus;   // where it starts without a config.ini
 static void TapTab(int slot) {
   if (slot == g_shown_tab) return;
-  if (g_shown_tab == kMap) Tap(160, 224);   // the MAP page has no tab bar: its SAMUS button opens the STATUS tab
+  if (g_shown_tab == kMap || g_shown_tab == kStatus) Tap(261, 224);   // no tab bar there: MENU opens the OPTIONS tab, which has it
   Tap(4 + slot * 34 + 15, 12);
   g_shown_tab = slot;
 }
@@ -178,25 +178,27 @@ int main(int argc, char **argv) {
   Shot("map, zoom 2X, scrolled with the arrow");
   MapZoom(100, 150);                 // back to 1X
   TapTab(kStatus);
-  Shot("status");
-  Tap(299, 104);                     // "?" beside ITEMS: the tab's help
-  Shot("status help window, English");
-  Tap(160, 222);                     // CLOSE
+  Shot("samus");
   {   // the low-energy blink of the tab buttons (P1.10)
     const uint16 health = samus_health;
     g_gameplay = true;
     samus_health = 25;
-    Shot("status, energy 25: tabs red, bright");
+    Shot("status, energy 25: HUD, bright");
     perf.frames += 8;
-    Shot("status, energy 25: tabs red, dim");
+    Shot("status, energy 25: HUD, dim");
     samus_health = 50;
     perf.frames += 8;
-    Shot("status, energy 50: tabs yellow, bright");
+    Shot("status, energy 50: HUD, bright");
     samus_health = health;
     g_gameplay = false;
     Shot("status, energy back: tabs as usual");
   }
 #if DEBUG_TOOLS
+  Tap(270, 204);                     // CHEATS: the old page
+  Shot("cheats page");
+  Tap(299, 104);                     // "?" beside ITEMS: its help
+  Shot("cheats page help window, English");
+  Tap(160, 222);                     // CLOSE
   Tap(260, 55);                      // GOD
   Tap(290, 55);                      // MAX
   Tap(287 + 10, 139 + 5);            // FN on: item and beam taps edit
@@ -207,6 +209,7 @@ int main(int argc, char **argv) {
   Tap(8 + 2 * 51 + 5, 191 + 5);      // Norfair: explored
   Shot("status after debug taps (FN, GOD, MAX, GRAV, PLASMA, CRA station, NOR explored)");
   Tap(287 + 10, 139 + 5);            // FN off
+  Tap(4 + kStatus * 34 + 15, 12);    // its own icon: the SAMUS page again
   TapTab(kMap);
   MapNextArea(), MapNextArea();      // Norfair
   Shot("map, Norfair all explored");
@@ -470,10 +473,13 @@ int main(int argc, char **argv) {
     TapTab(kStatus);
     snprintf(what, sizeof(what), "status, %s, %s controls", UiLang_Name(g_ui_lang), ModernControls_On() ? "modern" : "classic");
     Shot(what);
-    Tap(299, 104);                   // "?" beside ITEMS: the tab's help
-    snprintf(what, sizeof(what), "status help window, %s", UiLang_Name(g_ui_lang));
+#if DEBUG_TOOLS
+    Tap(270, 204);                   // CHEATS, and "?" beside ITEMS: its help
+    Tap(299, 104);
+    snprintf(what, sizeof(what), "cheats page help window, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     Tap(160, 222);                   // CLOSE
+#endif
     TapTab(kStates);
     snprintf(what, sizeof(what), "states, %s", UiLang_Name(g_ui_lang));
     Shot(what);

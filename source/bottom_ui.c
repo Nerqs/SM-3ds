@@ -772,7 +772,7 @@ static void DrawPauseSprite(Surface s, int x, int y, int id, uint16_t chr) {
     }
 }
 
-static void DrawMapFrame(Surface s, const char *title) {
+static void DrawMapFrame(Surface s, const char *title, bool arrows) {
   const int y = MAP_Y0 - 8, right = SCREEN_W - 8;
   int tw = GameTextWidth(title) / 8;
   if (tw & 1) tw++;   // whole tiles on both sides
@@ -785,7 +785,7 @@ static void DrawMapFrame(Surface s, const char *title) {
   DrawPauseTile(s, x0 - 32, y, kFrameTopEndL);
   DrawPauseTile(s, x1 + 24, y, kFrameTopEndR);
   DrawGameText(s, 160 - GameTextWidth(title) / 2, y, 1, RGB(255, 255, 255), title);
-  for (int i = 0; i < 4; i++) {   // the arrows that change the area
+  for (int i = 0; arrows && i < 4; i++) {   // the arrows that change the area
     const uint32_t c = RGB(248, 176, 0);
     UiFillRect(s, x0 - 15 + i, y + 3 - i, 1, 1 + 2 * i, c);
     UiFillRect(s, x1 + 14 - i, y + 3 - i, 1, 1 + 2 * i, c);
@@ -798,16 +798,16 @@ static void DrawMapFrame(Surface s, const char *title) {
   for (int x = 0; x < SCREEN_W; x += 8) DrawPauseTile(s, x, MAP_VIEW_Y1, bottom[x == 0 ? 0 : x == right ? 31 : 1]);
 }
 
-// The grid behind the map; it scrolls with it.
-static void DrawMapGrid(Surface s) {
+// The grid behind the map, scrolled with it by (ox, oy).
+static void DrawMapGrid(Surface s, int ox, int oy) {
   uint16_t px[64];
   uint32_t col[64];
   SmMap_TilePixels(kFrameGrid, px);
   for (int i = 0; i < 64; i++) col[i] = px[i] ? Bgr555ToRgb(px[i]) : RGB(0, 0, 0);
   for (int x = MAP_X0; x < MAP_X1; x++) {
     uint32_t *p = s.px + x * s.h + (s.h - 1 - MAP_Y0);
-    const uint32_t *c = &col[(x - MAP_X0 + g_scroll_x) & 7];
-    for (int y = 0; y < MAP_H; y++) p[-y] = c[((y + g_scroll_y) & 7) * 8];
+    const uint32_t *c = &col[(x - MAP_X0 + ox) & 7];
+    for (int y = 0; y < MAP_H; y++) p[-y] = c[((y + oy) & 7) * 8];
   }
 }
 
@@ -926,8 +926,8 @@ static void DrawMap(Surface s, const UiPerf *p) {
   }
   MapClampScroll();
 
-  DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]));
-  DrawMapGrid(s);
+  DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
+  DrawMapGrid(s, g_scroll_x, g_scroll_y);
   UiClipX(MAP_X0, MAP_X1), UiClipY(MAP_Y0, MAP_VIEW_Y1);
   for (int row = min_r; row <= max_r; row++) {
     const int y = MapPxY(row);
@@ -1345,9 +1345,9 @@ static void StatusTouch(int x, int y) {
   if (item >= 0) HudItemTap(item);
 }
 
-// ---- The game-style page's HUD and buttons ---------------------------------------
-// The MAP page has the game's own HUD at the top instead of the tab bar, live and with its items tappable, and the pause
-// screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab). Those two still have the old bar.
+// ---- The game-style pages' HUD and buttons ---------------------------------------
+// The MAP and SAMUS pages have the game's own HUD at the top instead of the tab bar, live and with its items tappable, and
+// the pause screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab, still with the old bar).
 enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
 static const uint8_t kHudBarX[kHudBarItems] = { 96, 132, 160, 188, 216 };   // by kSmHudMissiles + i, as kHudIcons
 static uint32_t g_hud_bar_key;
@@ -1437,16 +1437,260 @@ static void HudBarTouch(int x) {
 
 static Rect NavRect(int i) { return (Rect){ 12 + i * 101, 212, 94, 24 }; }
 
-static void DrawNavButtons(Surface s) {
+static void DrawNavButtons(Surface s, int shown) {
   const char *label[kNavButtons] = { GameTextOr(Tr(kStrMapMark), "MAP"), "SAMUS", "MENU" };
   for (int i = 0; i < kNavButtons; i++) {
     const Rect r = NavRect(i);
-    const bool on = i == 0;
+    const bool on = i == shown;
     UiFillRect(s, r.x, r.y, r.w, r.h, on ? RGB(152, 112, 200) : RGB(110, 110, 110));
     UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, on ? RGB(60, 0, 130) : RGB(70, 70, 70));
     UiFillRect(s, r.x + 2, r.y + 2, r.w - 4, r.h - 4, on ? RGB(255, 181, 0) : RGB(145, 145, 145));
     DrawGameText(s, r.x + (r.w - GameTextWidth(label[i])) / 2, r.y + 4, 2, on ? RGB(0, 0, 0) : RGB(66, 66, 66), label[i]);
   }
+}
+
+// ---- The SAMUS page ----------------------------------------------------------------
+// The game's equipment screen, live: its tilemap from the ROM with the names of what Samus has, switched on or off, her
+// figure in the suit she wears and the reserve. A tap switches a thing, as in Super Metroid DS; with the game held by
+// START the D-pad moves the game's own cursor from one to the next and A switches it. In DEBUG_TOOLS builds the cheats
+// are on the old STATUS page, behind CHEATS on the frame's bottom edge; its icon in the tab bar comes back here.
+enum { kEqTanks = 0, kEqBeams = 2, kEqSuits = 7, kEqBoots = 13, kEqCount = 16 };   // what can be picked; the right column from kEqSuits
+#define EQ_X0 32            // where the screen's tilemap goes
+#define EQ_Y0 (-8)
+
+#if DEBUG_TOOLS
+static bool g_status_tools;   // the old STATUS page, with the cheats
+static Rect CheatsRect(void) { return (Rect){ 248, 198, 60, 12 }; }
+#else
+enum { g_status_tools = 0 };
+#endif
+
+static bool SamusPage(void) { return g_tab == TAB_STATUS && !g_status_tools; }
+static bool GamePage(void) { return g_tab == TAB_MAP || SamusPage(); }   // the pages with the game's HUD and its buttons
+
+static int g_eq_sel;
+static struct { bool valid; int x, y, id, step; Rect r; uint32_t under[kSmSpriteMaxW * kSmSpriteMaxH]; } g_eq_cursor;
+
+static uint16_t EqWord(uint32_t table, int i) { return ((const uint16_t *)RomPtr(table))[i]; }
+static int EqCategory(int k) { return k >= kEqBoots ? 3 : k >= kEqSuits ? 2 : k >= kEqBeams ? 1 : 0; }
+static int EqIndex(int k) { static const uint8_t kFirst[4] = { kEqTanks, kEqBeams, kEqSuits, kEqBoots }; return k - kFirst[EqCategory(k)]; }
+
+// By category: the bits, where the names go in the tilemap (RAM addresses, from $7E3800) and the names (bank $82).
+static uint16_t EqMask(int k) {
+  static const uint32_t kMasks[4] = { 0, 0x82C04C, 0x82C056, 0x82C062 };
+  return k < kEqBeams ? 0 : EqWord(kMasks[EqCategory(k)], EqIndex(k));
+}
+static int EqCell(int k) {
+  static const uint32_t kOffs[4] = { 0x82C068, 0x82C06C, 0x82C076, 0x82C082 };
+  return (EqWord(kOffs[EqCategory(k)], EqIndex(k)) - 0x3800) / 2;
+}
+static const uint16_t *EqName(int k) {
+  static const uint32_t kNames[4] = { 0x82C088, 0x82C08C, 0x82C096, 0x82C0A2 };
+  return (const uint16_t *)RomPtr(0x820000 | EqWord(kNames[EqCategory(k)], EqIndex(k)));
+}
+static int EqLen(int k) { return k < kEqBeams ? 7 : k < kEqSuits ? 5 : 9; }
+
+// Whether it can be picked now.
+static bool EqHas(int k) {
+  if (k == 0) return samus_max_reserve_health != 0;
+  if (k == 1) return samus_max_reserve_health && samus_reserve_health && reserve_health_mode == 2;
+  return k < kEqSuits ? !hyper_beam_flag && Equip_CanToggleBeam(EqMask(k)) : Equip_CanToggleItem(EqMask(k));
+}
+
+static Rect EqRect(int k) {
+  const int c = EqCell(k);
+  return (Rect){ EQ_X0 + c % 32 * 8, EQ_Y0 + c / 32 * 8, EqLen(k) * 8, k == 1 ? 24 : 8 };   // the reserve: down to its tanks
+}
+
+static void EqUse(int k) {
+  if (!EqHas(k)) return;
+  if (k == 0) Hud_ToggleReserveMode();
+  else if (k == 1) { if (g_start_paused && Hud_UseReserve()) g_eq_sel = 0; }   // only the pause menu could
+  else ReportGameplay(k < kEqSuits ? Equip_RequestToggle(0, EqMask(k)) : Equip_RequestToggle(EqMask(k), 0));
+}
+
+static bool EqFixSelection(void) {
+  for (int i = 0; i < kEqCount && !EqHas(g_eq_sel); i++) g_eq_sel = (g_eq_sel + 1) % kEqCount;
+  return EqHas(g_eq_sel);
+}
+
+static void EqMove(int dx, int dy) {
+  if (!EqFixSelection()) return;
+  const bool right = g_eq_sel >= kEqSuits;
+  if (dy) {
+    for (int k = g_eq_sel + dy; k >= 0 && k < kEqCount && (k >= kEqSuits) == right; k += dy)
+      if (EqHas(k)) { g_eq_sel = k; return; }
+    return;
+  }
+  if ((dx > 0) == right) return;
+  int best = -1, best_d = 0;
+  const int y = EqRect(g_eq_sel).y;
+  for (int k = right ? 0 : kEqSuits; k < (right ? kEqSuits : kEqCount); k++) {
+    const int d = abs(EqRect(k).y - y);
+    if (EqHas(k) && (best < 0 || d < best_d)) best = k, best_d = d;
+  }
+  if (best >= 0) g_eq_sel = best;
+}
+
+static void SamusTouch(int x, int y) {
+#if DEBUG_TOOLS
+  if (UiIn(CheatsRect(), x, y)) {
+    g_status_tools = true;
+    return;
+  }
+#endif
+  int best = -1, best_d = 0;   // the rows are 8 px high: the nearest one takes it
+  for (int k = 0; k < kEqCount; k++) {
+    const Rect r = EqRect(k);
+    const int d = y < r.y ? r.y - y : y >= r.y + r.h ? y - (r.y + r.h - 1) : 0;
+    if (!EqHas(k) || x < r.x - 8 || x >= r.x + r.w + 8 || d > 5) continue;
+    if (best < 0 || d < best_d) best = k, best_d = d;
+  }
+  if (best < 0) return;
+  g_eq_sel = best;
+  EqUse(best);
+}
+
+// What SELECT does in the game: the next HUD item, then none.
+static void PadHudNext(void) {
+  if (ModernControls_On()) {
+    HudItemTap(ModernControls_Missile() == kSmHudMissiles ? kSmHudSupers : kSmHudMissiles);
+    return;
+  }
+  const unsigned ammo[3] = { samus_missiles, samus_super_missiles, samus_power_bombs };
+  int i = Hud_Selected() == kSmHudNone ? 0 : Hud_Selected() - kSmHudMissiles + 1;
+  while (i < kHudBarItems && (!HudBarHas(i) || (i < 3 && !ammo[i]))) i++;
+  Hud_RequestSelect(i < kHudBarItems ? kSmHudMissiles + i : kSmHudNone);
+}
+
+static void PadSamus(int pressed) {
+  if (pressed & kUiPadUp) EqMove(0, -1);
+  else if (pressed & kUiPadDown) EqMove(0, 1);
+  else if (pressed & kUiPadLeft) EqMove(-1, 0);
+  else if (pressed & kUiPadRight) EqMove(1, 0);
+  if ((pressed & kUiPadA) && EqFixSelection()) EqUse(g_eq_sel);
+  if (pressed & kUiPadSelect) PadHudNext();
+}
+
+// A sprite in the palette the pause screen makes glow, at `step` (0-13) of it.
+enum { kGlowSteps = 14 };
+static void DrawGlowSprite(Surface s, int x, int y, int id, int step) {
+  static SmMapSprite spr;
+  if (!SmMap_RenderSprite(id, 0x0600, &spr)) return;
+  const uint16_t *base = (const uint16_t *)RomPtr(0xB6F000 + 11 * 32), *glow = (const uint16_t *)RomPtr(0x82A987) + step * 16;
+  for (int yy = 0; yy < spr.h; yy++)
+    for (int xx = 0; xx < spr.w; xx++) {
+      uint16_t c = spr.px[yy * kSmSpriteMaxW + xx];
+      if (!c) continue;
+      for (int i = 1; i < 16; i++)
+        if ((base[i] & 0x7FFF) == (c & 0x7FFF)) { c = glow[i]; break; }
+      UiFillRect(s, x + spr.x0 + xx, y + spr.y0 + yy, 1, 1, Bgr555ToRgb(c));
+    }
+}
+
+static int GlowStep(uint32_t frames) { return (int)(frames / 4 % kGlowSteps); }
+
+// The cursor keeps the pixels under it, as Samus's mark does: its glow rewrites only its rectangle (LiveUpdate).
+static void EqCursorSet(Surface s, int step) {
+  const Rect r = g_eq_cursor.r;
+  for (int x = 0; x < r.w; x++)
+    for (int y = 0; y < r.h; y++) s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))] = g_eq_cursor.under[x * kSmSpriteMaxH + y];
+  DrawGlowSprite(s, g_eq_cursor.x, g_eq_cursor.y, g_eq_cursor.id, step);
+  g_eq_cursor.step = step;
+}
+
+static void EqCursorInit(Surface s, int step) {
+  static SmMapSprite spr;
+  const int cat = EqCategory(g_eq_sel);
+  const uint16_t *at = (const uint16_t *)RomPtr(0x820000 | EqWord(0x82C18E, cat)) + 2 * EqIndex(g_eq_sel);
+  g_eq_cursor.id = EqWord(0x82C202, cat);
+  g_eq_cursor.x = EQ_X0 + at[0] - 1, g_eq_cursor.y = EQ_Y0 + at[1] - 1;
+  if (!SmMap_RenderSprite(g_eq_cursor.id, 0x0600, &spr)) return;
+  const Rect r = { g_eq_cursor.x + spr.x0, g_eq_cursor.y + spr.y0, spr.w, spr.h };
+  if (r.x < 0 || r.y < 0 || r.x + r.w > SCREEN_W || r.y + r.h > SCREEN_H) return;
+  g_eq_cursor.r = r;
+  for (int x = 0; x < r.w; x++)
+    for (int y = 0; y < r.h; y++) g_eq_cursor.under[x * kSmSpriteMaxH + y] = s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))];
+  g_eq_cursor.valid = true;
+  EqCursorSet(s, step);
+}
+
+static void EqPalette(uint16_t *e, int n, uint16_t pal) {   // ChangePaletteValues
+  while (n--) *e = (uint16_t)((*e & ~0x1C00) | pal), e++;
+}
+
+static void DrawSamus(Surface s) {
+  uint16_t map[32 * 32];
+  memcpy(map, RomPtr(0xB6E800), sizeof(map));
+  // As LoadEquipmentScreenEquipmentTilemaps and the screen's own routines (sm_82.c) fill it in.
+  for (int k = 0; k < kEqCount; k++) {
+    uint16_t *e = &map[EqCell(k)];
+    const int n = EqLen(k);
+    if (k < kEqBeams) {
+      if (samus_max_reserve_health) memcpy(e, EqName(k), n * 2);
+      continue;
+    }
+    if (hyper_beam_flag && k < kEqSuits) {
+      memcpy(e, RomPtr(0x820000 | EqWord(0x82C0A8, k - kEqBeams)), n * 2);
+      continue;
+    }
+    const uint16_t m = EqMask(k);
+    if (!((k < kEqSuits ? collected_beams : collected_items) & m)) {
+      memset(e, 0, n * 2);
+      continue;
+    }
+    memcpy(e, EqName(k), n * 2);
+    if (!((k < kEqSuits ? Equip_Beams() : Equip_Items()) & m)) EqPalette(e, n, 0x0C00);
+  }
+  const int reserve = samus_reserve_health;
+  if (samus_max_reserve_health) {
+    const uint16_t *mode = (const uint16_t *)RomPtr(reserve_health_mode == 1 ? 0x82BF2A : 0x82BF22);   // AUTO, MANUAL
+    if (reserve_health_mode)
+      for (int i = 0; i < 4; i++) map[327 + i] = (uint16_t)((map[327 + i] & 0xFC00) | mode[i]);
+    map[394] = 0x0804 + reserve % 10, map[393] = 0x0804 + reserve / 10 % 10, map[392] = 0x0804 + reserve / 100;
+  }
+  const uint16_t flow = samus_max_reserve_health && reserve_health_mode == 1 ? 0x1800 : 0x1C00;   // the pipe to the energy
+  for (int i = 0; i < 8; i++) EqPalette(&map[129 + i * 32], 1, flow);
+  EqPalette(&map[385], 2, flow);
+  int suit = 0;
+  while (suit < 3 && (Equip_Items() & 0x101) != EqWord(0x82B257, suit)) suit++;
+  const uint16_t *figure = (const uint16_t *)RomPtr(0x820000 | EqWord(0x82B25F, suit));
+  for (int row = 0; row < 17; row++) memcpy(&map[236 + row * 32], figure + row * 8, 16);
+
+  DrawMapFrame(s, "SAMUS", false);
+  DrawMapGrid(s, 0, 0);
+  for (int row = 6; row < 25; row++)
+    for (int col = 0; col < 32; col++)
+      if ((map[row * 32 + col] & 0x3FF) > 1) DrawPauseTile(s, EQ_X0 + col * 8, EQ_Y0 + row * 8, map[row * 32 + col]);
+
+  // The reserve tanks (EquipmentScreenDisplayReserveTankAmount).
+  if (samus_max_reserve_health) {
+    const int tanks = samus_max_reserve_health / 100, full = reserve / 100, part = reserve % 100;
+    int i = 0;
+    for (; i < full && i < 4; i++) DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1B, 0);
+    if (part && i < 4) {
+      const int at = part / 14;
+      DrawGlowSprite(s, EQ_X0 + 0x18 + i++ * 8, EQ_Y0 + 0x5F, 0x20 + (at < 4 && part % 14 ? at + 1 : at), 0);
+    }
+    for (; i < tanks && i < 4; i++) DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x20, 0);
+    DrawGlowSprite(s, EQ_X0 + 0x18 + i * 8, EQ_Y0 + 0x5F, 0x1F, 0);
+  }
+
+  {   // the game's time, on the frame's bottom edge
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%02u %02u", (unsigned)game_time_hours, (unsigned)game_time_minutes);
+    const uint32_t col = RGB(255, 255, 255);
+    UiFillRect(s, 16, MAP_VIEW_Y1, 8 + GameTextWidth(buf), 8, RGB(0, 0, 0));
+    DrawGameText(s, 20, MAP_VIEW_Y1, 1, col, buf);
+    UiFillRect(s, 39, MAP_VIEW_Y1 + 2, 2, 1, col), UiFillRect(s, 39, MAP_VIEW_Y1 + 5, 2, 1, col);   // the ROM has no such sign
+  }
+#if DEBUG_TOOLS
+  UiFillRect(s, 252, MAP_VIEW_Y1, 52, 8, RGB(0, 0, 0));
+  DrawGameText(s, 254, MAP_VIEW_Y1, 1, Pressed(CheatsRect()) ? RGB(248, 176, 0) : RGB(255, 255, 255), "CHEATS");
+#endif
+  g_eq_cursor.valid = false;
+  if (g_start_paused && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE && EqFixSelection())
+    EqCursorInit(s, GlowStep(g_ui_frames));
 }
 
 // ---- States tab -----------------------------------------------------------------
@@ -3760,6 +4004,9 @@ static void SelectTab(Tab t) {
   g_tab = t;
   g_modal = MODAL_NONE;
   g_arm_state = -1;
+#if DEBUG_TOOLS
+  g_status_tools = false;
+#endif
   if (t == TAB_STATES) RefreshSlots();
 }
 
@@ -3784,17 +4031,15 @@ static void TouchDownImpl(int x, int y) {
     return;
   }
 #endif
-  if (g_tab == TAB_MAP) {   // no tab bar there: the HUD at the top and the buttons at the bottom, but under a window
+  if (GamePage()) {   // no tab bar there: the HUD at the top and the buttons at the bottom, but under a window
     if (g_modal == MODAL_NONE && y < 26) {
       HudBarTouch(x);
       return;
     }
-    if (g_modal == MODAL_NONE && UiIn(NavRect(1), x, y)) {
-      SelectTab(TAB_STATUS);
-      return;
-    }
-    if (g_modal == MODAL_NONE && UiIn(NavRect(2), x, y)) {
-      SelectTab(TAB_OPTIONS);
+    static const Tab kNavTabs[kNavButtons] = { TAB_MAP, TAB_STATUS, TAB_OPTIONS };
+    for (int i = 0; i < kNavButtons && g_modal == MODAL_NONE; i++) {
+      if (!UiIn(NavRect(i), x, y)) continue;
+      if (g_tab != kNavTabs[i]) SelectTab(kNavTabs[i]);
       return;
     }
   } else {
@@ -3822,7 +4067,10 @@ static void TouchDownImpl(int x, int y) {
   }
   switch (g_tab) {
   case TAB_MAP:     MapTouch(x, y); break;
-  case TAB_STATUS:  StatusTouch(x, y); break;
+  case TAB_STATUS:
+    if (SamusPage()) SamusTouch(x, y);
+    else StatusTouch(x, y);
+    break;
   case TAB_STATES:  StatesTouch(x, y); break;
   case TAB_OPTIONS: OptionsTouch(x, y); break;
   case TAB_ACHIEVEMENTS: AchievementsTouch(x, y); break;
@@ -3877,7 +4125,8 @@ static struct { bool shown, down; int x, y, held_frames; } g_ptr = { .x = 160, .
 
 bool BottomUi_StartPaused(void) { return g_start_paused; }
 
-static bool PadOnMap(void) { return g_tab == TAB_MAP && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE; }
+// On a page with its own use of the buttons; on the others, and in every window, they move the pointer.
+static bool PadOnPage(void) { return GamePage() && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE; }
 
 static void PointerRelease(void) {
   if (g_ptr.down) BottomUi_TouchUp();
@@ -3974,12 +4223,20 @@ void BottomUi_Pad(int pressed, int held) {
     PadPage(pressed & kUiPadR ? 1 : -1);
     return;
   }
-  if (PadOnMap() && !g_ptr.down) PadMap(pressed, dx, dy);
-  else PadPointer(pressed, held, dx, dy);
+  if (!PadOnPage() || g_ptr.down) {
+    PadPointer(pressed, held, dx, dy);
+  } else if (g_tab == TAB_MAP) {
+    PadMap(pressed, dx, dy);
+  } else if (pressed & kUiPadB) {
+    SelectTab(TAB_MAP);
+    SaveConfig();
+  } else {   // one step a press, more while it is held
+    PadSamus(pressed | (g_ptr.held_frames > 20 && g_ptr.held_frames % 7 == 0 ? held & (kUiPadUp | kUiPadDown | kUiPadLeft | kUiPadRight) : 0));
+  }
 }
 
 static void DrawPointer(Surface s) {
-  if (!g_start_paused || !g_ptr.shown || PadOnMap()) return;
+  if (!g_start_paused || !g_ptr.shown || PadOnPage()) return;
   static const char *const kArrow[12] = {   // # its edge, o its body
     "#", "##", "#o#", "#oo#", "#ooo#", "#oooo#", "#ooooo#", "#oooooo#", "#oooo####", "#oo#o#", "## #oo#", "    ##",
   };
@@ -4010,17 +4267,20 @@ void BottomUi_Busy(void) {
 
 static void DrawBottom(const UiPerf *p) {
   Surface s = UiDraw_Screen(GFX_BOTTOM);
-  if (g_tab == TAB_MAP) {
+  if (GamePage()) {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
     DrawHudBar(s);
-    DrawNavButtons(s);
+    DrawNavButtons(s, g_tab == TAB_MAP ? 0 : 1);
   } else {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
     DrawTabBar(s);
   }
   switch (g_tab) {
   case TAB_MAP:     DrawMap(s, p); break;
-  case TAB_STATUS:  DrawStatus(s); break;
+  case TAB_STATUS:
+    if (SamusPage()) DrawSamus(s);
+    else DrawStatus(s);
+    break;
   case TAB_STATES:  DrawStates(s); break;
   case TAB_OPTIONS: DrawOptions(s); break;
   case TAB_ACHIEVEMENTS: DrawAchievements(s); break;
@@ -4048,8 +4308,8 @@ static void DrawBottom(const UiPerf *p) {
   DrawUpdatePrompt(s);
   g_drawing_overlay = false;
   if (g_toast[0]) {
-    // On the map the bottom rows hold the buttons, so it goes inside the frame there.
-    const bool map = g_tab == TAB_MAP && g_modal == MODAL_NONE;
+    // On the game-style pages the bottom rows hold the buttons, so it goes inside the frame there.
+    const bool map = GamePage() && g_modal == MODAL_NONE;
     const int y = map ? MAP_VIEW_Y1 - 10 : SCREEN_H - 12;
     UiFillRect(s, map ? MAP_X0 : 0, y - 2, map ? MAP_W : SCREEN_W, 12, map ? RGB(0, 0, 0) : COL_BG);
     UiDrawText(s, map ? MAP_X0 + 4 : 8, y, 1, COL_WARN, g_toast);
@@ -4108,7 +4368,11 @@ static uint32_t LiveKey(void) {
   uint32_t h = 2166136261u;
 #define MIX(v) (h = (h ^ (uint32_t)(v)) * 16777619u)
   MIX(g_tab);
-  if (g_tab == TAB_STATUS) {
+  if (SamusPage()) {   // its HUD has its own key (HudBarKey)
+    MIX(samus_reserve_health), MIX(samus_max_reserve_health), MIX(reserve_health_mode), MIX(hyper_beam_flag);
+    MIX(collected_items), MIX(equipped_items), MIX(collected_beams), MIX(equipped_beams);
+    MIX(game_time_hours), MIX(game_time_minutes);
+  } else if (g_tab == TAB_STATUS) {
     MIX(samus_health), MIX(samus_max_health), MIX(samus_reserve_health), MIX(samus_max_reserve_health), MIX(reserve_health_mode);
     MIX(samus_missiles), MIX(samus_max_missiles), MIX(samus_super_missiles), MIX(samus_max_super_missiles);
     MIX(samus_power_bombs), MIX(samus_max_power_bombs), MIX(hud_item_index), MIX(g_rtl_hud_marked), MIX(ModernControls_On());
@@ -4142,7 +4406,7 @@ static void PartAdd(Rect r) {
 
 // The low-energy blink and its start or end: the tab buttons alone. The unlock notice sits over them: they wait for it.
 static void TabBlinkUpdate(void) {
-  if (g_tab == TAB_MAP) return;   // its HUD blinks instead (HudBarKey)
+  if (GamePage()) return;   // its HUD blinks instead (HudBarKey)
   const int warn = TabWarn();
   if (warn == g_tab_warn_drawn && (!warn || TabBright() == g_tab_bright_drawn)) return;
   if (RetroAch_Toast()) return;
@@ -4153,13 +4417,18 @@ static void LiveUpdate(const UiPerf *p) {
   // The install-only FTP strip covers the bottom rows: a partial redraw would paint over it.
   if (FtpServer_InstallOnly()) return;
   Surface s = UiDraw_Screen(GFX_BOTTOM);
-  if (g_tab == TAB_STATUS && GameTimeKey() != g_time_drawn) {
+  if (g_tab == TAB_STATUS && !SamusPage() && GameTimeKey() != g_time_drawn) {
     DrawStatusTime(s);
     PartAdd(kStatusTimeRect);
-  } else if (g_tab == TAB_MAP) {   // the HUD and the mark on different frames: a part is one rectangle
+  } else if (GamePage()) {   // the HUD and the mark or cursor on different frames: a part is one rectangle
     if (HudBarKey() != g_hud_bar_key) {
       DrawHudBar(s);
       PartAdd((Rect){ 0, 0, SCREEN_W, kHudBarH });
+    } else if (g_tab == TAB_STATUS) {
+      if (g_eq_cursor.valid && !g_part && GlowStep(p->frames) != g_eq_cursor.step) {
+        EqCursorSet(s, GlowStep(p->frames));
+        PartAdd(g_eq_cursor.r);
+      }
     } else if (g_mark.valid && !g_part && (bool)((p->frames / 15) & 1) != g_mark.on) {
       MarkSet(s, !g_mark.on);
       PartAdd(g_mark.r);
@@ -4379,19 +4648,16 @@ bool BottomUi_DrawTopToastInto(uint32_t *px) {
   return true;
 }
 
-// The game held by START: PAUSED in the game's letters with a dark edge (as in Super Metroid DS), and the buttons.
+// The game held by START: PAUSED in the game's letters with a dark edge, as in Super Metroid DS.
 static void DrawPausePrompt(Surface s, int *w, int *h) {
-  enum { kW = 392, kH = 62 };
-  *w = kW, *h = kH;
   // Its last corner is what dims the picture (GpuPpu3ds_SetPromptPause).
   UiFillRect(s, kTopPromptW - 8, kTopPromptH - 8, 8, 8, 0x00000090u);
   const char *t = GameTextOr(Tr(kStrPaused), "PAUSED");
-  const int x = (kW - GameTextWidth(t)) / 2;
+  const int x = 4;
+  *w = GameTextWidth(t) + 8, *h = 24;
   for (int dy = -1; dy <= 1; dy++)
     for (int dx = -1; dx <= 1; dx++) DrawGameText(s, x + dx, 4 + dy, 2, RGB(82, 81, 82), t);
   DrawGameText(s, x, 4, 2, RGB(255, 255, 255), t);
-  const char *line[2] = { Tr(PadOnMap() ? kStrPauseMapKeys : kStrPausePointerKeys), Tr(kStrPauseKeys) };
-  for (int i = 0; i < 2; i++) UiDrawText(s, (kW - UiTextWidth(line[i], 1)) / 2, 36 + i * 12, 1, COL_TEXT, line[i]);
 }
 
 // The intro's skip hint and choice (intro_skip.h) at the bottom of the top screen: a translucent box in
