@@ -68,6 +68,8 @@ float UiDraw_TakeWaitMs(void);
 
 // Everything drawn after UiClipY stays within rows y0..y1-1, until UiNoClip.
 void UiClipY(int y0, int y1);
+// The same for the columns x0..x1-1, but only for rectangles (UiFillRect and what is made of them), not text.
+void UiClipX(int x0, int x1);
 void UiNoClip(void);
 void UiFillRect(Surface s, int x, int y, int w, int h, uint32_t c);
 void UiFrameRect(Surface s, int x, int y, int w, int h, uint32_t c);   // 1 px outline

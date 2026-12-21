@@ -84,15 +84,18 @@ void UiDraw_PresentRect(gfxScreen_t screen, Rect r) {
 }
 
 static int g_clip_y0, g_clip_y1 = 1 << 30;
+static int g_clip_x0, g_clip_x1 = 1 << 30;
 
 void UiClipY(int y0, int y1) { g_clip_y0 = y0, g_clip_y1 = y1; }
-void UiNoClip(void) { UiClipY(0, 1 << 30); }
+void UiClipX(int x0, int x1) { g_clip_x0 = x0, g_clip_x1 = x1; }
+void UiNoClip(void) { UiClipY(0, 1 << 30), UiClipX(0, 1 << 30); }
 
 void UiFillRect(Surface s, int x, int y, int w, int h, uint32_t c) {
   const int top = g_clip_y0 > 0 ? g_clip_y0 : 0, bottom = g_clip_y1 < s.h ? g_clip_y1 : s.h;
-  if (x < 0) { w += x; x = 0; }
+  const int left = g_clip_x0 > 0 ? g_clip_x0 : 0, right = g_clip_x1 < s.w ? g_clip_x1 : s.w;
+  if (x < left) { w -= left - x; x = left; }
   if (y < top) { h -= top - y; y = top; }
-  if (x + w > s.w) w = s.w - x;
+  if (x + w > right) w = right - x;
   if (y + h > bottom) h = bottom - y;
   for (int xx = x; xx < x + w; xx++) {
     uint32_t *col = s.px + xx * s.h + (s.h - 1 - y);

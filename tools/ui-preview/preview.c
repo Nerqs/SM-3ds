@@ -78,7 +78,16 @@ static void Drag(int x0, int y0, int x1, int y1) {
 
 // Tab x positions: 4 + slot * 34, slots in drawing order (DEBUG last, when built).
 enum { kMap = 0, kStatus = 1, kStates = 2, kAchievements = 3, kOptions = 4, kDebug = 5 };
-static void TapTab(int slot) { Tap(4 + slot * 34 + 15, 12); }
+static int g_shown_tab = kStatus;   // where it starts without a config.ini
+static void TapTab(int slot) {
+  if (slot == g_shown_tab) return;
+  if (g_shown_tab == kMap) Tap(160, 224);   // the MAP page has no tab bar: its SAMUS button opens the STATUS tab
+  Tap(4 + slot * 34 + 15, 12);
+  g_shown_tab = slot;
+}
+// The MAP page: a double tap switches the zoom around the point; the arrow right of a name of up to 8 letters.
+static void MapZoom(int x, int y) { Tap(x, y), Tap(x, y); }
+static void MapNextArea(void) { Tap(200, 34); }
 
 // The OPTIONS list (OptLayout in bottom_ui.c) scrolled to its top or its end by a drag, and a point in
 // each cell there.
@@ -151,18 +160,22 @@ int main(int argc, char **argv) {
   BottomUi_Init(&rom);
 
   TapTab(kMap);
-  Tap(24 * 5 + 2, 26 + 3 * 5 + 2);   // pick a map cell
+  Shot("map");
+#if DEBUG_TOOLS
+  Tap(184, 76);                      // pick a map cell
   Shot("map, a room picked");
-  Tap(21 * 5 + 2, 23 + 8 * 5 + 2);   // a room whose box overlaps its neighbours (92FD)
+  g_now += 1000;
+  Tap(128, 116);                     // a room whose box overlaps its neighbours (92FD)
   Shot("map, a room that is not a rectangle picked");
-  Tap(24 * 5 + 2, 23 + 3 * 5 + 2);   // back to the first one
-  Tap(192 + 15, 198 + 6);            // zoom 2X
+#endif
+  g_now += 1000;
+  MapZoom(160, 90);
   Shot("map, zoom 2X");
-  Drag(200, 100, 100, 80);           // scroll
+  Drag(200, 100, 140, 80);           // scroll
   Shot("map, zoom 2X dragged");
-  Tap(192 + 15, 198 + 6);            // zoom 3X
-  Shot("map, zoom 3X");
-  Tap(192 + 15, 198 + 6);            // back to 1X
+  Tap(302, 120);                     // the arrow at the right edge
+  Shot("map, zoom 2X, scrolled with the arrow");
+  MapZoom(100, 150);                 // back to 1X
   TapTab(kStatus);
   Shot("status");
   Tap(299, 104);                     // "?" beside ITEMS: the tab's help
@@ -194,12 +207,12 @@ int main(int argc, char **argv) {
   Shot("status after debug taps (FN, GOD, MAX, GRAV, PLASMA, CRA station, NOR explored)");
   Tap(287 + 10, 139 + 5);            // FN off
   TapTab(kMap);
-  Tap(2 + 2 * 45 + 5, 183 + 5);      // show Norfair
+  MapNextArea(), MapNextArea();      // Norfair
   Shot("map, Norfair all explored");
-  Tap(192 + 15, 198 + 6);            // zoom 2X, icons with letters
+  MapZoom(160, 120);
   Shot("map, Norfair zoom 2X");
-  Tap(192 + 15, 198 + 6);
-  Tap(192 + 15, 198 + 6);            // back to 1X
+  MapZoom(160, 120);                 // back to 1X
+  Tap(120, 34), Tap(120, 34);        // the other arrow: Crateria again
   TapTab(kDebug);
   Shot("debug");
   Tap(160, 210);
@@ -226,10 +239,10 @@ int main(int argc, char **argv) {
     static const int kTaken[] = { 13, 14, 15, 17, 23, 26, 38 };
     for (unsigned i = 0; i < sizeof(kTaken) / sizeof(kTaken[0]); i++) item_bit_array[kTaken[i] >> 3] |= 1 << (kTaken[i] & 7);
     TapTab(kMap);
-    Tap(2 + 1 * 45 + 5, 183 + 5);      // Brinstar
-    Tap(192 + 15, 198 + 6);            // zoom 2X
+    MapNextArea();                     // Brinstar
+    MapZoom(160, 120);
     Shot("map, Brinstar 2X: item dots, big = still there, small = taken");
-    Tap(132 + 20, 198 + 6);            // the items box
+    Tap(30, 204);                      // the items count
     Shot("items window, spoilers off");
     Tap(160, 220);                     // CLOSE
     TapTab(kOptions);
@@ -240,12 +253,12 @@ int main(int argc, char **argv) {
     Shot("status, spoilers on");
     TapTab(kMap);
     Shot("map, Brinstar 2X, spoilers on");
-    Tap(132 + 20, 198 + 6);
+    Tap(30, 204);
     Tap(150, 56 + 2 * 13 + 5);         // the Norfair row
     Shot("items window, spoilers on, Norfair picked");
     Tap(160, 220);
-    Tap(192 + 15, 198 + 6), Tap(192 + 15, 198 + 6);   // back to 1X
-    Tap(226 + 20, 198 + 6);            // FOLLOW on again
+    g_now += 1000;
+    MapZoom(160, 120);                 // back to 1X
     TapTab(kOptions);
     OptTop();
     Tap(kOptSpoilersX, kOptGeneralY);  // SPOILERS: off again

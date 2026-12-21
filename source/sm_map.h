@@ -97,6 +97,22 @@ bool SmMap_PickupTaken(const SmPickup *p);
 // Per area (0-6): how many of each kind there are and how many are taken.
 void SmMap_PickupCounts(int area, int total[kSmPickupKinds], int taken[kSmPickupKinds]);
 
+// --- Doors ------------------------------------------------------------------------
+// The doors with a coloured cap: red (missiles), green (super missiles), yellow (power bombs) and grey (a
+// condition: a boss, the room's enemies...), found once in the rooms' PLM lists. A blue door is not a PLM: not here.
+typedef enum { kSmDoorGrey, kSmDoorYellow, kSmDoorGreen, kSmDoorRed } SmDoorColor;
+typedef enum { kSmDoorRight, kSmDoorLeft, kSmDoorBottom, kSmDoorTop } SmDoorSide;   // the side of the cell it is on
+typedef struct {
+  const SmRoom *room;
+  uint16_t state;       // the room state (bank $8F) that has it
+  uint16_t bit;         // its bit in opened_door_bit_array; 0x8000 set: the game does not remember it open
+  uint8_t col, row, side, color;
+} SmDoor;
+enum { kSmMaxDoors = 256 };
+const SmDoor *SmMap_Doors(int *count);
+// Whether it is there now and still closed: its room would load in the door's state, and it was not opened.
+bool SmMap_DoorLocked(const SmDoor *d);
+
 // --- Debug: unlock an area's map -------------------------------------------------
 // Areas 0-5 (Ceres has no map station). Each tap on the Status tab cycles
 //   real -> map station used (every cell shows) -> every cell explored -> real.

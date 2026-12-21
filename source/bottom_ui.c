@@ -347,25 +347,22 @@ static void DrawTabBar(Surface s) {
 }
 
 // ---- Map tab ------------------------------------------------------------------
-// One area at a time: 64x31 cells of 5 px fill the screen width, so no zoom or
-// scrolling is needed. Row 0 of the tilemap is an empty margin and is not drawn.
+// The game's pause map, live: its frame with the area's name, its grid, tiles and sprites, all read from the ROM.
+// The stylus drags it, a double tap switches the zoom around that point, the arrows beside the name change the area
+// and a tap on Samus's mark goes back to her, as entering another room does. Row 0 of the tilemap is an empty margin.
 // Picking a room and warping into it exists in DEBUG_TOOLS builds only.
-
-// The map canvas is the strip between the tab bar and the area buttons. Zoom 0 fits a
-// whole area (64 cells of 5 px); the others show the game's own 8 px tiles or bigger and
-// scroll by dragging.
-#define MAP_Y0 23
-#define MAP_VIEW_Y1 183
-#define MAP_ZOOMS 3
-static const int kMapCellPx[MAP_ZOOMS] = { 5, 8, 12 };
+#define MAP_X0 8            // the canvas: inside the frame
+#define MAP_X1 312
+#define MAP_Y0 40
+#define MAP_VIEW_Y1 200
+#define MAP_W (MAP_X1 - MAP_X0)
+#define MAP_H (MAP_VIEW_Y1 - MAP_Y0)
+#define MAP_ZOOMS 2
+static const int kMapCellPx[MAP_ZOOMS] = { 8, 16 };
 #define MAP_CELL (kMapCellPx[g_map_zoom])
 enum { kMapDragSlop = 6 };   // a stylus wobbles this much on a tap; past it the touch scrolls
+enum { kMapDoubleTapMs = 350, kMapDoubleTapPx = 16 };
 
-
-#define MAP_BG_R 14   // COL_BG, to average transparent tile pixels with
-#define MAP_BG_G 16
-#define MAP_BG_B 28
-#define MAP_COL_ROOM      RGB(250, 220, 90)   // the room Samus is in
 #define MAP_COL_SELECT    RGB(60, 255, 70)    // the room picked for a warp
 #define MAP_COL_DOOR      RGB(255, 80, 40)    // its door
 
@@ -373,47 +370,73 @@ static int g_map_area;              // area being shown
 static bool g_map_follow = true;    // follow the area Samus is in
 static int g_sel_col = -1, g_sel_row = -1;
 static int g_map_zoom;              // index into kMapCellPx
-static int g_scroll_x, g_scroll_y;  // canvas offset in px (0 at zoom 0)
-static bool g_map_centre = true;    // keep the view on Samus (or the area's middle) until dragged
+static int g_scroll_x, g_scroll_y;  // map pixel at the canvas's top-left corner; may be negative
+static bool g_map_centre = true;    // keep the view on Samus (or the area's middle) until moved
 static struct { bool active, dragging; int start_x, start_y, last_x, last_y; } g_map_touch;
+static struct { int c0, c1, r0, r1; } g_map_shown = { 0, kSmMapCols - 1, 0, kSmMapRows - 1 };   // cells drawn, inclusive
 
-static Rect AreaButtonRect(int i) { return (Rect){ 2 + i * 45, 183, 43, 13 }; }
-static Rect FollowRect(void) { return (Rect){ 226, 198, 92, 13 }; }
-static Rect ZoomRect(void) { return (Rect){ 192, 198, 30, 13 }; }
-static Rect ItemsRect(void) { return (Rect){ 132, 198, 56, 13 }; }   // opens the items window
+static Rect ItemsRect(void) { return (Rect){ 16, 198, 64, 12 }; }   // on the frame's bottom edge: opens the items window
 
 // Map cell <-> canvas pixel. Row 0 is the empty margin of the map, where the arrow names sit.
-static int MapPxX(int col) { return col * MAP_CELL - g_scroll_x; }
+static int MapPxX(int col) { return MAP_X0 + col * MAP_CELL - g_scroll_x; }
 static int MapPxY(int row) { return MAP_Y0 + row * MAP_CELL - g_scroll_y; }
 
+// The range of the scroll on one axis: what is drawn and two cells around it (the names beside the arrows).
+static void MapScrollRange(int first, int last, int view, int *lo, int *hi) {
+  *lo = (first - 2) * MAP_CELL;
+  *hi = (last + 3) * MAP_CELL - view;
+  if (*lo > *hi) *lo = *hi = (*lo + *hi) / 2;   // it all fits: centred
+}
+
 static void MapClampScroll(void) {
-  const int max_x = kSmMapCols * MAP_CELL - SCREEN_W;
-  const int max_y = kSmMapRows * MAP_CELL - (MAP_VIEW_Y1 - MAP_Y0);
-  if (g_scroll_x > max_x) g_scroll_x = max_x;
-  if (g_scroll_y > max_y) g_scroll_y = max_y;
-  if (g_scroll_x < 0) g_scroll_x = 0;
-  if (g_scroll_y < 0) g_scroll_y = 0;
+  int lo, hi;
+  MapScrollRange(g_map_shown.c0, g_map_shown.c1, MAP_W, &lo, &hi);
+  g_scroll_x = g_scroll_x < lo ? lo : g_scroll_x > hi ? hi : g_scroll_x;
+  MapScrollRange(g_map_shown.r0, g_map_shown.r1, MAP_H, &lo, &hi);
+  g_scroll_y = g_scroll_y < lo ? lo : g_scroll_y > hi ? hi : g_scroll_y;
+}
+
+// Whether there is more map that way (0 left, 1 right, 2 up, 3 down): the pause screen's arrows.
+static bool MapMore(int dir) {
+  switch (dir) {
+  case 0: return g_map_shown.c0 * MAP_CELL < g_scroll_x;
+  case 1: return (g_map_shown.c1 + 1) * MAP_CELL > g_scroll_x + MAP_W;
+  case 2: return g_map_shown.r0 * MAP_CELL < g_scroll_y;
+  default: return (g_map_shown.r1 + 1) * MAP_CELL > g_scroll_y + MAP_H;
+  }
+}
+
+static Rect MapArrowRect(int dir) {
+  switch (dir) {
+  case 0: return (Rect){ MAP_X0, 108, 20, 24 };
+  case 1: return (Rect){ MAP_X1 - 20, 108, 20, 24 };
+  case 2: return (Rect){ 148, MAP_Y0, 24, 20 };
+  default: return (Rect){ 148, MAP_VIEW_Y1 - 20, 24, 20 };
+  }
 }
 
 // Scrolls so that cell (col, row) is in the middle of the canvas.
 static void MapCentreOn(int col, int row) {
-  g_scroll_x = col * MAP_CELL + MAP_CELL / 2 - SCREEN_W / 2;
-  g_scroll_y = row * MAP_CELL + MAP_CELL / 2 - (MAP_VIEW_Y1 - MAP_Y0) / 2;
+  g_scroll_x = col * MAP_CELL + MAP_CELL / 2 - MAP_W / 2;
+  g_scroll_y = row * MAP_CELL + MAP_CELL / 2 - MAP_H / 2;
   MapClampScroll();
 }
 
+#if DEBUG_TOOLS
 static bool MapCellAt(int x, int y, int *col, int *row) {
-  if (y < MAP_Y0 || y >= MAP_VIEW_Y1) return false;
-  *col = (x + g_scroll_x) / MAP_CELL;
-  *row = (y - MAP_Y0 + g_scroll_y) / MAP_CELL;
+  const int mx = x - MAP_X0 + g_scroll_x, my = y - MAP_Y0 + g_scroll_y;
+  if (x < MAP_X0 || x >= MAP_X1 || y < MAP_Y0 || y >= MAP_VIEW_Y1 || mx < 0 || my < 0) return false;
+  *col = mx / MAP_CELL;
+  *row = my / MAP_CELL;
   return *col < kSmMapCols && *row < kSmMapRows;
 }
+#endif
 
 #if DEBUG_TOOLS
 static int g_warp_door;             // which of the doors into the selected room to use
 
-static Rect WarpRect(void) { return (Rect){ 4, 222, 150, 14 }; }
-static Rect DoorRect(void) { return (Rect){ 160, 222, 96, 14 }; }
+static Rect WarpRect(void) { return (Rect){ 12, 184, 150, 14 }; }
+static Rect DoorRect(void) { return (Rect){ 168, 184, 96, 14 }; }
 
 static const SmRoom *SelectedRoom(int area) {
   return g_sel_col >= 0 ? SmMap_RoomAt(area, g_sel_col, g_sel_row) : NULL;
@@ -427,40 +450,30 @@ static int ShownMapArea(void) {
 
 static void OpenItems(int area);
 
+// The area's name in the frame's top edge spans these columns, with an arrow on each side (DrawMapFrame).
+static int g_map_name_x0 = 120, g_map_name_x1 = 200;
+
+static void MapBackToSamus(void) { g_map_follow = g_map_centre = true; }
+
+static void MapStepArea(int step) {
+  g_map_area = (ShownMapArea() + step + kSmAreaCount) % kSmAreaCount;
+  g_map_follow = false;
+  g_map_centre = true;
+  g_sel_col = g_sel_row = -1;
+}
+
 static void MapTouch(int x, int y) {
-  const int area = ShownMapArea();
   if (UiIn(ItemsRect(), x, y)) {
-    OpenItems(area);
+    OpenItems(ShownMapArea());
     return;
   }
-  for (int i = 0; i < kSmAreaCount; i++) {
-    if (UiIn(AreaButtonRect(i), x, y)) {
-      g_map_area = i;
-      g_map_follow = false;
-      g_map_centre = true;
-      g_sel_col = g_sel_row = -1;
-      return;
-    }
-  }
-  if (UiIn(FollowRect(), x, y)) {
-    g_map_follow = !g_map_follow;
-    g_map_centre = true;
-    return;
-  }
-  if (UiIn(ZoomRect(), x, y)) {
-    // Following Samus (or the area's middle) keeps doing so; otherwise the zoom stays
-    // on the centre of what was on screen.
-    const int old_cell = MAP_CELL, cx = g_scroll_x + SCREEN_W / 2, cy = g_scroll_y + (MAP_VIEW_Y1 - MAP_Y0) / 2;
-    g_map_zoom = (g_map_zoom + 1) % MAP_ZOOMS;
-    if (!g_map_centre) {
-      g_scroll_x = cx * MAP_CELL / old_cell - SCREEN_W / 2;
-      g_scroll_y = cy * MAP_CELL / old_cell - (MAP_VIEW_Y1 - MAP_Y0) / 2;
-      MapClampScroll();
-    }
+  if (y >= 26 && y < MAP_Y0) {
+    if (x >= g_map_name_x0 - 32 && x < g_map_name_x0) MapStepArea(-1);
+    else if (x >= g_map_name_x1 && x < g_map_name_x1 + 32) MapStepArea(1);
     return;
   }
 #if DEBUG_TOOLS
-  const SmRoom *room = SelectedRoom(area);
+  const SmRoom *room = SelectedRoom(ShownMapArea());
   if (room && UiIn(WarpRect(), x, y)) {
     Toast(SmWarp_ResultText(SmWarp_ToRoom(room, g_warp_door)));
     return;
@@ -470,12 +483,18 @@ static void MapTouch(int x, int y) {
     if (n > 1) g_warp_door = (g_warp_door + 1) % n;
     return;
   }
-#else
-  (void)area;
 #endif
-  // On the canvas: a tap picks a room (debug builds), a drag scrolls. Which one it was
-  // is only known when the stylus lifts or moves past the slop.
-  g_map_touch.active = y >= MAP_Y0 && y < MAP_VIEW_Y1;
+  for (int dir = 0; dir < 4; dir++) {
+    if (!MapMore(dir) || !UiIn(MapArrowRect(dir), x, y)) continue;
+    if (dir < 2) g_scroll_x += dir & 1 ? MAP_W / 3 : -MAP_W / 3;
+    else g_scroll_y += dir & 1 ? MAP_H / 3 : -MAP_H / 3;
+    MapClampScroll();
+    g_map_centre = false;
+    return;
+  }
+  // On the canvas: a tap, a double tap or a drag. Which one it was is only known when the stylus lifts or moves
+  // past the slop.
+  g_map_touch.active = x >= MAP_X0 && x < MAP_X1 && y >= MAP_Y0 && y < MAP_VIEW_Y1;
   g_map_touch.dragging = false;
   g_map_touch.start_x = g_map_touch.last_x = x;
   g_map_touch.start_y = g_map_touch.last_y = y;
@@ -499,48 +518,52 @@ static bool MapTouchMove(int x, int y) {
 static void MapTouchUp(void) {
   if (!g_map_touch.active) return;
   g_map_touch.active = false;
-#if DEBUG_TOOLS
-  int col, row;
-  if (!g_map_touch.dragging && MapCellAt(g_map_touch.start_x, g_map_touch.start_y, &col, &row)) {
-    g_sel_col = col;
-    g_sel_row = row;
-    g_warp_door = 0;
+  static u64 last_ms;
+  static int last_x, last_y;
+  static bool on_samus;   // the first tap was on her mark: the zoom keeps following her
+  if (g_map_touch.dragging) {
+    last_ms = 0;
+    return;
   }
+  const int x = g_map_touch.start_x, y = g_map_touch.start_y;
+  const u64 now = osGetTime();
+  if (last_ms && now - last_ms < kMapDoubleTapMs && abs(x - last_x) < kMapDoubleTapPx && abs(y - last_y) < kMapDoubleTapPx) {
+    last_ms = 0;
+    const int old_cell = MAP_CELL, mx = x - MAP_X0 + g_scroll_x, my = y - MAP_Y0 + g_scroll_y;
+    g_map_zoom = (g_map_zoom + 1) % MAP_ZOOMS;
+    g_scroll_x = mx * MAP_CELL / old_cell - MAP_W / 2;
+    g_scroll_y = my * MAP_CELL / old_cell - MAP_H / 2;
+    MapClampScroll();
+    g_map_centre = on_samus;
+    return;
+  }
+  last_ms = now, last_x = x, last_y = y;
+  on_samus = false;
+  int sa, sc, sr;
+  if (SmMap_SamusCell(&sa, &sc, &sr) && sa == ShownMapArea() &&
+      abs(x - MapPxX(sc) - MAP_CELL / 2) <= 10 && abs(y - MapPxY(sr) - MAP_CELL / 2) <= 10) {
+    on_samus = true;
+    MapBackToSamus();
+    return;
+  }
+#if DEBUG_TOOLS
+  g_sel_col = g_sel_row = -1;
+  g_warp_door = 0;
+  int col, row;
+  if (MapCellAt(x, y, &col, &row) && SmMap_RoomAt(ShownMapArea(), col, row)) g_sel_col = col, g_sel_row = row;
 #endif
 }
 
-// One map cell as the game draws it (its 8x8 pause-map tile) at MAP_CELL px. Smaller than
-// 8 each pixel averages the source pixels it covers (transparent ones are the background); bigger,
-// each source pixel is a block. Cells off the canvas are skipped by the caller.
+// One map cell as the game draws it (its 8x8 pause-map tile) at MAP_CELL px (8 or more), each source pixel a block.
+// Transparent pixels let the grid through.
 static void DrawMapTile(Surface s, int x, int y, uint16_t tile) {
   uint16_t px[64];
   SmMap_TilePixels(tile, px);
-  const int cell = MAP_CELL;
-  if (cell >= 8) {
-    for (int sy = 0; sy < 8; sy++) {
-      for (int sx = 0; sx < 8; sx++) {
-        const uint16_t c = px[sy * 8 + sx];
-        const uint32_t col = c ? RGB((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3) : COL_BG;
-        const int x0 = sx * cell / 8, y0 = sy * cell / 8;
-        UiFillRect(s, x + x0, y + y0, (sx + 1) * cell / 8 - x0, (sy + 1) * cell / 8 - y0, col);
-      }
-    }
-    return;
-  }
-  for (int dy = 0; dy < cell; dy++) {
-    const int y0 = dy * 8 / cell, y1 = ((dy + 1) * 8 + cell - 1) / cell;
-    for (int dx = 0; dx < cell; dx++) {
-      const int x0 = dx * 8 / cell, x1 = ((dx + 1) * 8 + cell - 1) / cell;
-      int r = 0, g = 0, b = 0, n = 0;
-      for (int yy = y0; yy < y1; yy++) {
-        for (int xx = x0; xx < x1; xx++) {
-          const uint16_t c = px[yy * 8 + xx];
-          if (c) { r += (c & 31) << 3; g += (c >> 5 & 31) << 3; b += (c >> 10 & 31) << 3; }
-          else { r += MAP_BG_R; g += MAP_BG_G; b += MAP_BG_B; }
-          n++;
-        }
-      }
-      UiFillRect(s, x + dx, y + dy, 1, 1, RGB(r / n, g / n, b / n));
+  const int k = MAP_CELL / 8;
+  for (int sy = 0; sy < 8; sy++) {
+    for (int sx = 0; sx < 8; sx++) {
+      const uint16_t c = px[sy * 8 + sx];
+      if (c) UiFillRect(s, x + sx * k, y + sy * k, k, k, RGB((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3));
     }
   }
 }
@@ -564,8 +587,8 @@ static void DrawMapSprite(Surface s, const SmMapIcon *ic) {
     if (cy < MAP_Y0 || cy >= MAP_VIEW_Y1) continue;
     int ya = FloorDiv(dy * 8, cell), yb = cell >= 8 ? ya + 1 : CeilDiv((dy + 1) * 8, cell);
     for (int dx = dx0; dx < dx1; dx++) {
-      const int cx = dx - g_scroll_x;
-      if (cx < 0 || cx >= SCREEN_W) continue;
+      const int cx = MAP_X0 + dx - g_scroll_x;
+      if (cx < MAP_X0 || cx >= MAP_X1) continue;
       const int xa = FloorDiv(dx * 8, cell), xb = cell >= 8 ? xa + 1 : CeilDiv((dx + 1) * 8, cell);
       int r = 0, g = 0, b = 0, opaque = 0, total = 0;
       for (int yy = ya; yy < yb; yy++) {
@@ -584,6 +607,7 @@ static void DrawMapSprite(Surface s, const SmMapIcon *ic) {
   }
 }
 
+#if DEBUG_TOOLS
 // Outline of a room's own cells (not its box, which also covers blank cells and the
 // cells of rooms drawn over it): an edge wherever the next cell is not the room's.
 static void DrawRoomOutline(Surface s, const SmRoom *room, uint32_t color) {
@@ -600,6 +624,7 @@ static void DrawRoomOutline(Surface s, const SmRoom *room, uint32_t color) {
     }
   }
 }
+#endif
 
 #if DEBUG_TOOLS
 // Where the warp's door is: its cell, with a thicker bar on the side its cap is on.
@@ -655,7 +680,7 @@ static void DrawItemMarks(Surface s, int area, bool station) {
     SmMap_Cell(area, it->col, it->row, &exists, &explored);
     if (!exists || (!explored && !station)) continue;
     const int x = MapPxX(it->col), y = MapPxY(it->row);
-    if (x + cell <= 0 || x >= SCREEN_W || y + cell <= MAP_Y0 || y >= MAP_VIEW_Y1) continue;
+    if (x + cell <= MAP_X0 || x >= MAP_X1 || y + cell <= MAP_Y0 || y >= MAP_VIEW_Y1) continue;
     uint32_t col = COL_TEXT, fill = 0;
     if (!TileItemDot(SmMap_CellTile(area, it->col, it->row, explored), &col, &fill) && !g_show_spoilers) {
       if (!taken) continue;
@@ -680,32 +705,172 @@ static void DrawItemMarks(Surface s, int area, bool station) {
   }
 }
 
-// Samus's mark on the MAP tab blinks every 15 frames: the pixels under it are kept, so a blink rewrites only the cell
-// (LiveUpdate) instead of the whole screen.
-enum { kMarkMax = 16 };
+// The pause screen's pieces the frame is made of (tilemap entries of its BG2, $B6E000).
+enum {
+  kFrameGrid = 0x0812, kFrameTop = 0x28BE, kFrameTopEndL = 0x68BD, kFrameTopEndR = 0x28BD,
+  kFrameTopLeft = 0x68BF, kFrameTopRight = 0x28BF, kFrameLeft = 0x68CF, kFrameRight = 0x28CF,
+};
+enum { kFrameMapBottom = 24 };   // the row of that tilemap with the bottom edge
+
+static void DrawPauseTile(Surface s, int x, int y, uint16_t entry) {
+  uint16_t px[64];
+  SmMap_TilePixels(entry, px);
+  for (int i = 0; i < 64; i++)
+    if (px[i]) UiFillRect(s, x + i % 8, y + i / 8, 1, 1, Bgr555ToRgb(px[i]));
+}
+
+// The pause screen's 8x8 letters, `tall` times as high, in one colour. Only what the ROM has: digits, A-Z and . ? ! %;
+// an accented letter is drawn without its accent. -1: it cannot be written.
+static int GameGlyph(unsigned ch) {
+  static const char kPlain[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUY**AAAAAAACEEEEIIIIDNOOOOO*OUUUUY*Y";   // U+00C0 on
+  if (ch >= 0xC0 && ch <= 0xFF) ch = (unsigned char)kPlain[ch - 0xC0];
+  if (ch >= 'a' && ch <= 'z') ch -= 32;
+  if (ch >= '0' && ch <= '9') return 4 + (int)ch - '0';
+  if (ch >= 'A' && ch <= 'Z') return 0x30 + (int)ch - 'A';
+  return ch == '%' ? 2 : ch == '.' ? 0x4A : ch == '?' ? 0x4B : ch == '!' ? 0x4C : -1;
+}
+
+static unsigned NextLatin1(const char **str) {
+  const unsigned char *p = (const unsigned char *)*str;
+  if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) return *str += 2, (p[0] & 0x1Fu) << 6 | (p[1] & 0x3Fu);
+  return *str += 1, p[0];
+}
+
+static int GameTextWidth(const char *str) {
+  int n = 0;
+  while (*str) NextLatin1(&str), n++;
+  return n * 8;
+}
+
+static void DrawGameText(Surface s, int x, int y, int tall, uint32_t col, const char *str) {
+  for (; *str; x += 8) {
+    const int g = GameGlyph(NextLatin1(&str));
+    if (g < 0) continue;
+    uint16_t px[64];
+    SmMap_TilePixels((uint16_t)(0x0800 | g), px);
+    for (int i = 0; i < 64; i++)   // the letter is the light colour, over an opaque black
+      if ((px[i] & 31) + (px[i] >> 5 & 31) + (px[i] >> 10 & 31) > 36) UiFillRect(s, x + i % 8, y + i / 8 * tall, 1, tall, col);
+  }
+}
+
+// `text` if the ROM's letters can write it all, else `fallback` (English).
+static const char *GameTextOr(const char *text, const char *fallback) {
+  for (const char *p = text; *p;) {
+    const unsigned ch = NextLatin1(&p);
+    if (ch != ' ' && GameGlyph(ch) < 0) return fallback;
+  }
+  return text;
+}
+
+// The sprite `id` of the pause screen at 1:1. Its palette: 0x0E00 the map icons', 0x0600 the arrows'.
+static void DrawPauseSprite(Surface s, int x, int y, int id, uint16_t chr) {
+  static SmMapSprite spr;
+  if (!SmMap_RenderSprite(id, chr, &spr)) return;
+  for (int yy = 0; yy < spr.h; yy++)
+    for (int xx = 0; xx < spr.w; xx++) {
+      const uint16_t c = spr.px[yy * kSmSpriteMaxW + xx];
+      if (c) UiFillRect(s, x + spr.x0 + xx, y + spr.y0 + yy, 1, 1, Bgr555ToRgb(c));
+    }
+}
+
+static void DrawMapFrame(Surface s, const char *title) {
+  const int y = MAP_Y0 - 8, right = SCREEN_W - 8;
+  int tw = GameTextWidth(title) / 8;
+  if (tw & 1) tw++;   // whole tiles on both sides
+  const int x0 = 160 - tw * 4, x1 = x0 + tw * 8;
+  g_map_name_x0 = x0, g_map_name_x1 = x1;
+  DrawPauseTile(s, 0, y, kFrameTopLeft);
+  DrawPauseTile(s, right, y, kFrameTopRight);
+  for (int x = 8; x < right; x += 8)
+    if (x < x0 - 32 || x >= x1 + 32) DrawPauseTile(s, x, y, kFrameTop);
+  DrawPauseTile(s, x0 - 32, y, kFrameTopEndL);
+  DrawPauseTile(s, x1 + 24, y, kFrameTopEndR);
+  DrawGameText(s, 160 - GameTextWidth(title) / 2, y, 1, RGB(255, 255, 255), title);
+  for (int i = 0; i < 4; i++) {   // the arrows that change the area
+    const uint32_t c = RGB(248, 176, 0);
+    UiFillRect(s, x0 - 15 + i, y + 3 - i, 1, 1 + 2 * i, c);
+    UiFillRect(s, x1 + 14 - i, y + 3 - i, 1, 1 + 2 * i, c);
+  }
+  for (int yy = MAP_Y0; yy < MAP_VIEW_Y1; yy += 8) {
+    DrawPauseTile(s, 0, yy, kFrameLeft);
+    DrawPauseTile(s, right, yy, kFrameRight);
+  }
+  const uint16_t *bottom = (const uint16_t *)RomPtr(0xB6E000 + kFrameMapBottom * 64);
+  for (int x = 0; x < SCREEN_W; x += 8) DrawPauseTile(s, x, MAP_VIEW_Y1, bottom[x == 0 ? 0 : x == right ? 31 : 1]);
+}
+
+// The grid behind the map; it scrolls with it.
+static void DrawMapGrid(Surface s) {
+  uint16_t px[64];
+  uint32_t col[64];
+  SmMap_TilePixels(kFrameGrid, px);
+  for (int i = 0; i < 64; i++) col[i] = px[i] ? Bgr555ToRgb(px[i]) : RGB(0, 0, 0);
+  for (int x = MAP_X0; x < MAP_X1; x++) {
+    uint32_t *p = s.px + x * s.h + (s.h - 1 - MAP_Y0);
+    const uint32_t *c = &col[(x - MAP_X0 + g_scroll_x) & 7];
+    for (int y = 0; y < MAP_H; y++) p[-y] = c[((y + g_scroll_y) & 7) * 8];
+  }
+}
+
+// The closed doors that need something, in their colour, on the wall they are on. Only in the cells the player has been
+// to; with SPOILERS, in every cell the map shows.
+static void DrawDoors(Surface s, int area, bool station) {
+  static const uint32_t kCol[] = { RGB(184, 184, 184), RGB(255, 208, 0), RGB(56, 255, 80), RGB(255, 48, 48) };   // by SmDoorColor
+  const int cell = MAP_CELL, t = cell / 4, len = cell / 2, off = (cell - len) / 2;
+  int n;
+  const SmDoor *doors = SmMap_Doors(&n);
+  for (int i = 0; i < n; i++) {
+    const SmDoor *d = &doors[i];
+    if (d->room->area != area) continue;
+    bool exists = false, explored = false;
+    SmMap_Cell(area, d->col, d->row, &exists, &explored);
+    if (!exists || (!explored && !(g_show_spoilers && station)) || !SmMap_DoorLocked(d)) continue;
+    const int x = MapPxX(d->col), y = MapPxY(d->row);
+    // A dark edge first: red on Norfair's pink would not show.
+    const uint32_t dark = RGB(0, 0, 0);
+    const bool wall = d->side == kSmDoorRight || d->side == kSmDoorLeft;
+    const int e = cell / 8;
+    if (wall) UiFillRect(s, d->side == kSmDoorRight ? x + cell - t - e : x, y + off - e, t + e, len + 2 * e, dark);
+    else UiFillRect(s, x + off - e, d->side == kSmDoorBottom ? y + cell - t - e : y, len + 2 * e, t + e, dark);
+    switch (d->side) {
+    case kSmDoorRight:  UiFillRect(s, x + cell - t, y + off, t, len, kCol[d->color]); break;
+    case kSmDoorLeft:   UiFillRect(s, x, y + off, t, len, kCol[d->color]); break;
+    case kSmDoorBottom: UiFillRect(s, x + off, y + cell - t, len, t, kCol[d->color]); break;
+    default:            UiFillRect(s, x + off, y, len, t, kCol[d->color]); break;
+    }
+  }
+}
+
+// Samus's mark: the pause screen's own, a square that opens into its corners, every 15 frames. The pixels under it are
+// kept, so a blink rewrites only its rectangle (LiveUpdate) instead of the whole screen.
+enum { kMarkSize = 16, kMarkSpriteOn = 0x5F, kMarkSpriteOff = 0x61 };   // drawn from the corner of an 8 px cell
 static struct {
-  Rect r;          // clipped to the screen and the map's rows
+  int cx, cy;      // its middle
+  Rect r;          // clipped to the canvas
   bool valid, on;
-  uint32_t under[kMarkMax * kMarkMax];
+  uint32_t under[kMarkSize * kMarkSize];
 } g_mark;
 
 static void MarkSet(Surface s, bool on) {
   const Rect r = g_mark.r;
   for (int x = 0; x < r.w; x++)
-    for (int y = 0; y < r.h; y++)
-      s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))] = on ? RGB(255, 255, 255) : g_mark.under[x * kMarkMax + y];
+    for (int y = 0; y < r.h; y++) s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))] = g_mark.under[x * kMarkSize + y];
+  UiClipX(r.x, r.x + r.w), UiClipY(r.y, r.y + r.h);
+  DrawPauseSprite(s, g_mark.cx - 4, g_mark.cy - 4, on ? kMarkSpriteOn : kMarkSpriteOff, 0x0E00);
+  UiNoClip();
   g_mark.on = on;
 }
 
-static void MarkInit(Surface s, Rect r, bool on) {
-  if (r.x < 0) r.w += r.x, r.x = 0;
+static void MarkInit(Surface s, int cx, int cy, bool on) {
+  Rect r = { cx - kMarkSize / 2, cy - kMarkSize / 2, kMarkSize, kMarkSize };
+  if (r.x < MAP_X0) r.w -= MAP_X0 - r.x, r.x = MAP_X0;
   if (r.y < MAP_Y0) r.h -= MAP_Y0 - r.y, r.y = MAP_Y0;
-  if (r.x + r.w > SCREEN_W) r.w = SCREEN_W - r.x;
+  if (r.x + r.w > MAP_X1) r.w = MAP_X1 - r.x;
   if (r.y + r.h > MAP_VIEW_Y1) r.h = MAP_VIEW_Y1 - r.y;
-  if (r.w <= 0 || r.h <= 0 || r.w > kMarkMax || r.h > kMarkMax) return;
-  g_mark.r = r;
+  if (r.w <= 0 || r.h <= 0) return;
+  g_mark.r = r, g_mark.cx = cx, g_mark.cy = cy;
   for (int x = 0; x < r.w; x++)
-    for (int y = 0; y < r.h; y++) g_mark.under[x * kMarkMax + y] = s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))];
+    for (int y = 0; y < r.h; y++) g_mark.under[x * kMarkSize + y] = s.px[(r.x + x) * s.h + (s.h - 1 - (r.y + y))];
   g_mark.valid = true;
   MarkSet(s, on);
 }
@@ -713,41 +878,39 @@ static void MarkInit(Surface s, Rect r, bool on) {
 static void DrawMap(Surface s, const UiPerf *p) {
   const int area = ShownMapArea();
   const bool station = SmMap_HasMapStation(area);
-  int total = 0, seen = 0;
   int min_c = kSmMapCols, max_c = -1, min_r = kSmMapRows, max_r = -1;   // shown cells
   for (int row = 1; row < kSmMapRows; row++) {
     for (int col = 0; col < kSmMapCols; col++) {
       bool exists, explored;
       SmMap_Cell(area, col, row, &exists, &explored);
-      if (!exists) continue;
-      total++;
-      if (explored) seen++;
-      if (!explored && !station) continue;
+      if (!exists || (!explored && !station)) continue;
       if (col < min_c) min_c = col;
       if (col > max_c) max_c = col;
       if (row < min_r) min_r = row;
       if (row > max_r) max_r = row;
     }
   }
+  if (max_c >= 0) g_map_shown.c0 = min_c, g_map_shown.c1 = max_c, g_map_shown.r0 = min_r, g_map_shown.r1 = max_r;
+  else g_map_shown.c0 = g_map_shown.c1 = kSmMapCols / 2, g_map_shown.r0 = g_map_shown.r1 = kSmMapRows / 2;
 
-  // Zoomed in, the view sits on Samus when he is in this area, else on the middle of
-  // what the area shows, until the player drags it.
+  // The view sits on Samus when she is in this area, else on the middle of what the area shows, until it is moved.
   int sa, sc, sr;
   const bool samus_here = SmMap_SamusCell(&sa, &sc, &sr) && sa == area;
   if (g_map_centre) {
     if (samus_here) MapCentreOn(sc, sr);
-    else if (max_c >= 0) MapCentreOn((min_c + max_c) / 2, (min_r + max_r) / 2);
-    else MapCentreOn(kSmMapCols / 2, kSmMapRows / 2);
+    else MapCentreOn((g_map_shown.c0 + g_map_shown.c1) / 2, (g_map_shown.r0 + g_map_shown.r1) / 2);
   }
   MapClampScroll();
 
-  UiClipY(MAP_Y0, MAP_VIEW_Y1);
+  DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]));
+  DrawMapGrid(s);
+  UiClipX(MAP_X0, MAP_X1), UiClipY(MAP_Y0, MAP_VIEW_Y1);
   for (int row = min_r; row <= max_r; row++) {
     const int y = MapPxY(row);
     if (y + MAP_CELL <= MAP_Y0 || y >= MAP_VIEW_Y1) continue;
     for (int col = min_c; col <= max_c; col++) {
       const int x = MapPxX(col);
-      if (x + MAP_CELL <= 0 || x >= SCREEN_W) continue;
+      if (x + MAP_CELL <= MAP_X0 || x >= MAP_X1) continue;
       bool exists, explored;
       SmMap_Cell(area, col, row, &exists, &explored);
       if (!exists || (!explored && !station)) continue;
@@ -761,67 +924,55 @@ static void DrawMap(Surface s, const UiPerf *p) {
   const int icon_count = SmMap_Icons(area, icons, kSmMapMaxIcons);
   for (int i = icon_count - 1; i >= 0; i--) DrawMapSprite(s, &icons[i]);
   DrawItemMarks(s, area, station);
-
-  // Outline the room Samus is in; Samus's blinking mark goes on last (below).
-  g_mark.valid = false;
-  if (samus_here) DrawRoomOutline(s, SmMap_CurrentRoom(), MAP_COL_ROOM);
+  DrawDoors(s, area, station);
 #if DEBUG_TOOLS
-  {
-    // The room picked for a warp, and the door the warp will use.
-    const SmRoom *picked = SelectedRoom(area);
-    if (picked) {
-      DrawRoomOutline(s, picked, MAP_COL_SELECT);
-      SmWarpDoorMark door;
-      if (SmWarp_DoorOnMap(picked, g_warp_door, &door)) DrawDoorMark(s, &door);
-    } else if (g_sel_col >= 0) {
-      UiFrameRect(s, MapPxX(g_sel_col), MapPxY(g_sel_row), MAP_CELL, MAP_CELL, MAP_COL_SELECT);
-    }
+  const SmRoom *picked = SelectedRoom(area);
+  if (picked) {   // the room picked for a warp, and the door the warp will use
+    DrawRoomOutline(s, picked, MAP_COL_SELECT);
+    SmWarpDoorMark door;
+    if (SmWarp_DoorOnMap(picked, g_warp_door, &door)) DrawDoorMark(s, &door);
   }
 #endif
-  if (samus_here) MarkInit(s, (Rect){ MapPxX(sc) + 1, MapPxY(sr) + 1, MAP_CELL - 2, MAP_CELL - 2 }, (p->frames / 15) & 1);
+  g_mark.valid = false;
+  for (int dir = 0; dir < 4; dir++) {
+    static const uint8_t kSprite[4] = { 5, 4, 6, 7 };
+    const Rect r = MapArrowRect(dir);
+    if (MapMore(dir)) DrawPauseSprite(s, r.x + r.w / 2, r.y + r.h / 2, kSprite[dir], 0x0600);
+  }
   UiNoClip();
+  if (samus_here) MarkInit(s, MapPxX(sc) + MAP_CELL / 2, MapPxY(sr) + MAP_CELL / 2, (p->frames / 15) & 1);
 
-  for (int i = 0; i < kSmAreaCount; i++)
-    UiDrawButton(s, AreaButtonRect(i), i == area ? COL_TAB_ON : COL_TAB, TrAreaShort(i));
-  // The area's name is on its button above; the line holds the cells seen and, after it, the items.
-  UiDrawTextf(s, 4, 201, COL_TEXT, "%d/%d %s%s%s", seen, total, Tr(kStrCells), station ? "  " : "",
-              station ? Tr(kStrMapMark) : "");
-  {
+  {   // the items taken, on the frame's bottom edge
     int all[kSmPickupKinds], got[kSmPickupKinds], sum_all = 0, sum_got = 0;
     SmMap_PickupCounts(area, all, got);
     for (int k = 0; k < kSmPickupKinds; k++) sum_all += all[k], sum_got += got[k];
-    const Rect r = ItemsRect();
-    UiDrawBox(s, r, COL_PANEL, COL_BORDER, Pressed(r));
-    UiFillRect(s, r.x + 5, r.y + 4, 4, 5, COL_TEXT);   // a ball
-    UiFillRect(s, r.x + 4, r.y + 5, 6, 3, COL_TEXT);
     char buf[16];
     if (g_show_spoilers) snprintf(buf, sizeof(buf), "%d/%d", sum_got, sum_all);
     else snprintf(buf, sizeof(buf), "%d", sum_got);
-    UiDrawText(s, r.x + 14, r.y + 3, 1, g_show_spoilers && sum_all > 0 && sum_got == sum_all ? COL_GOOD : COL_TEXT, buf);
+    const Rect r = ItemsRect();
+    const uint32_t col = Pressed(r) ? RGB(248, 176, 0) : RGB(255, 255, 255);
+    UiFillRect(s, r.x, MAP_VIEW_Y1, 18 + GameTextWidth(buf), 8, RGB(0, 0, 0));
+    UiFillRect(s, r.x + 5, MAP_VIEW_Y1 + 1, 4, 6, col);   // a ball
+    UiFillRect(s, r.x + 4, MAP_VIEW_Y1 + 2, 6, 4, col);
+    DrawGameText(s, r.x + 14, MAP_VIEW_Y1, 1, col, buf);
+    for (const char *c = buf; *c; c++)   // the ROM has no such sign
+      if (*c == '/')
+        for (int i = 0; i < 6; i++) UiFillRect(s, r.x + 14 + (int)(c - buf) * 8 + 5 - i * 3 / 4, MAP_VIEW_Y1 + 1 + i, 2, 1, col);
   }
-  char follow[32];
-  snprintf(follow, sizeof(follow), "%s: %s", Tr(kStrFollow), Tr(g_map_follow ? kStrOn : kStrOff));
-  UiDrawButton(s, FollowRect(), g_map_follow ? COL_ON : COL_OFF, follow);
-  const char *zoom_label[MAP_ZOOMS] = { "1X", "2X", "3X" };
-  UiDrawButton(s, ZoomRect(), COL_BTN, zoom_label[g_map_zoom]);
 
 #if DEBUG_TOOLS
-  const SmRoom *room = SelectedRoom(area);
-  if (room) {
-    const int doors = SmWarp_DoorCount(room);
-    UiDrawTextf(s, 4, 212, MAP_COL_SELECT, "ROOM %04X  %dX%d AT %d,%d  DOORS %d", room->header, room->w, room->h, room->x, room->y, doors);
+  if (picked) {
+    const int doors = SmWarp_DoorCount(picked);
+    UiFillRect(s, MAP_X0, 172, MAP_W, 28, RGB(0, 0, 0));
+    UiDrawTextf(s, 12, 174, MAP_COL_SELECT, "ROOM %04X  %dX%d AT %d,%d  DOORS %d", picked->header, picked->w, picked->h, picked->x, picked->y, doors);
     if (doors > 0) {
       UiDrawBoxLabel(s, WarpRect(), COL_TAB_ON, COL_BOX_EDGE, COL_TEXT, Pressed(WarpRect()), "WARP HERE");
       char buf[32];
       snprintf(buf, sizeof(buf), "DOOR %d/%d", g_warp_door + 1, doors);
       UiDrawBoxLabel(s, DoorRect(), doors > 1 ? COL_BTN : COL_FAINT, COL_BORDER, COL_TEXT, Pressed(DoorRect()), buf);
     } else {
-      UiDrawText(s, 4, 226, 1, COL_WARN, "NO DOOR LEADS TO THIS ROOM");
+      UiDrawText(s, 12, 188, 1, COL_WARN, "NO DOOR LEADS TO THIS ROOM");
     }
-  } else if (g_sel_col >= 0) {
-    UiDrawTextf(s, 4, 212, COL_DIM, "NO ROOM AT %d,%d", g_sel_col, g_sel_row - 1);
-  } else {
-    UiDrawText(s, 4, 212, 1, COL_DIM, "TAP THE MAP TO PICK A ROOM TO WARP TO");
   }
 #endif
 }
@@ -1099,6 +1250,19 @@ static int StatusHudItemAt(int x, int y) {
   return -1;
 }
 
+// A tap on a HUD item: selects it as SELECT would, or drops it; with the modern controls it marks the missile kind.
+static void HudItemTap(int item) {
+  if (!StatusHudTappable(item)) return;
+  if (ModernControls_On()) {
+    if (item != ModernControls_Missile() && (item == kSmHudMissiles ? samus_max_missiles : samus_max_super_missiles)) {
+      ModernControls_SetMissile(item);
+      g_rtl_hud_click = true;
+    }
+    return;
+  }
+  Hud_RequestSelect(hud_item_index == item ? kSmHudNone : item);
+}
+
 static void StatusTouch(int x, int y) {
 #if DEBUG_TOOLS
   if (UiIn(GodRect(), x, y)) {
@@ -1149,15 +1313,111 @@ static void StatusTouch(int x, int y) {
     break;
   }
   const int item = StatusHudItemAt(x, y);
-  if (item < 0 || !StatusHudTappable(item)) return;
-  if (ModernControls_On()) {
-    if (item != ModernControls_Missile() && (item == kSmHudMissiles ? samus_max_missiles : samus_max_super_missiles)) {
-      ModernControls_SetMissile(item);
-      g_rtl_hud_click = true;
+  if (item >= 0) HudItemTap(item);
+}
+
+// ---- The game-style page's HUD and buttons ---------------------------------------
+// The MAP page has the game's own HUD at the top instead of the tab bar, live and with its items tappable, and the pause
+// screen's buttons at the bottom: MAP, SAMUS (the STATUS tab) and MENU (the OPTIONS tab). Those two still have the old bar.
+enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
+static const uint8_t kHudBarX[kHudBarItems] = { 96, 132, 160, 188, 216 };   // by kSmHudMissiles + i, as kHudIcons
+static uint32_t g_hud_bar_key;
+
+// A tile of the HUD (2bpp, $9AB200) in the pause screen's copy of its palettes.
+static void DrawHudTile(Surface s, int x, int y, uint16_t e) {
+  const uint8_t *gfx = RomPtr(0x9AB200 + (e & 0x3FF) * 16);
+  const uint16_t *pal = (const uint16_t *)RomPtr(0xB6F000 + (e >> 10 & 7) * 8);
+  for (int py = 0; py < 8; py++) {
+    const uint8_t *row = gfx + ((e & 0x8000) ? 7 - py : py) * 2;
+    for (int px = 0; px < 8; px++) {
+      const int bit = (e & 0x4000) ? px : 7 - px, c = (row[0] >> bit & 1) | (row[1] >> bit & 1) << 1;
+      if (c) UiFillRect(s, x + px, y + py, 1, 1, Bgr555ToRgb(pal[c]));
     }
+  }
+}
+
+static void DrawHudNumber(Surface s, int x, int y, int digits, unsigned v) {
+  for (int i = digits - 1; i >= 0; i--, v /= 10) DrawHudTile(s, x + i * 8, y, (uint16_t)(0x2C00 | (v % 10 + 9) % 10));   // tiles 1..9, 0
+}
+
+static bool HudBarHas(int i) {
+  switch (i) {
+  case 0: return samus_max_missiles != 0;
+  case 1: return samus_max_super_missiles != 0;
+  case 2: return samus_max_power_bombs != 0;
+  case 3: return (collected_items & 0x4000) != 0;
+  default: return (collected_items & 0x8000) != 0;
+  }
+}
+
+static bool HudBarLit(int i) { return StatusHudActive(kSmHudMissiles + i) || StatusHudMarked(kSmHudMissiles + i); }
+
+static uint32_t HudBarKey(void) {
+  uint32_t h = 2166136261u;
+#define MIX(v) (h = (h ^ (uint32_t)(v)) * 16777619u)
+  MIX(samus_health), MIX(samus_max_health), MIX(samus_reserve_health), MIX(reserve_health_mode);
+  MIX(samus_missiles), MIX(samus_super_missiles), MIX(samus_power_bombs);
+  for (int i = 0; i < kHudBarItems; i++) MIX(HudBarHas(i) ? 1 + HudBarLit(i) : 0);
+  MIX(TabWarn() ? 1 + TabBright() : 0);
+#undef MIX
+  return h;
+}
+
+static void DrawHudBar(Surface s) {
+  UiFillRect(s, 0, 0, SCREEN_W, kHudBarH, RGB(0, 0, 0));
+  g_hud_bar_key = HudBarKey();
+  DrawSystemStatus(s);
+  int fx = 262;   // things that are on whatever tab is shown
+  if (SceneRec_Active()) UiDrawText(s, fx, 21, 1, COL_BAD, "REC"), fx += 20;
+  if (Debug_PerfRecording()) UiDrawText(s, fx, 21, 1, COL_BAD, "PRF"), fx += 20;
+  if (g_cheats.invincible || g_cheats.max_mode) UiDrawText(s, fx, 21, 1, COL_WARN, "CHT");
+  if (!samus_max_health) return;   // no game yet
+  for (int i = 0; i < 14 && i < samus_max_health / 100; i++)
+    DrawHudTile(s, 12 + i % 7 * 8, i < 7 ? 12 : 4, i < samus_health / 100 ? 0x2831 : 0x3430);
+  if (reserve_health_mode == 1) {   // kHudTilemaps_AutoReserve: lit while the reserve has something
+    static const uint16_t kAuto[6] = { 0x3C33, 0x3C46, 0x3C47, 0x3C48, 0xBC33, 0xBC46 };
+    for (int i = 0; i < 6; i++)
+      DrawHudTile(s, 71 + i % 2 * 8, 4 + i / 2 * 8, samus_reserve_health ? kAuto[i] : (uint16_t)(kAuto[i] & ~0x1000));
+  }
+  if (!TabWarn() || TabBright()) {   // low energy: it blinks
+    static const uint8_t kEnergyLabel[4] = { 0x0B, 0x0C, 0x0D, 0x32 };
+    for (int i = 0; i < 4; i++) DrawHudTile(s, 12 + i * 8, 21, (uint16_t)(0x2C00 | kEnergyLabel[i]));
+    DrawHudNumber(s, 52, 21, 2, samus_health % 100);
+  }
+  const unsigned ammo[3] = { samus_missiles, samus_super_missiles, samus_power_bombs };
+  for (int i = 0; i < kHudBarItems; i++) {
+    if (!HudBarHas(i)) continue;
+    const int w = kHudIcons[i].w;
+    for (int k = 0; k < w * kHudIcons[i].h; k++)   // palette 5, 4 when selected, as ToggleHudItemHighlight
+      DrawHudTile(s, kHudBarX[i] + k % w * 8, 4 + k / w * 8, HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k]);
+    if (i < 3) DrawHudNumber(s, kHudBarX[i], 21, i == 0 ? 3 : 2, ammo[i]);
+  }
+}
+
+static void HudBarTouch(int x) {
+  if (x >= 68 && x < 92 && samus_max_reserve_health) {
+    Hud_ToggleReserveMode();
     return;
   }
-  Hud_RequestSelect(hud_item_index == item ? kSmHudNone : item);
+  for (int i = 0; i < kHudBarItems; i++) {
+    if (x < kHudBarX[i] - 4 || x >= kHudBarX[i] + kHudIcons[i].w * 8 + 4 || !HudBarHas(i)) continue;
+    HudItemTap(kSmHudMissiles + i);
+    return;
+  }
+}
+
+static Rect NavRect(int i) { return (Rect){ 12 + i * 101, 212, 94, 24 }; }
+
+static void DrawNavButtons(Surface s) {
+  const char *label[kNavButtons] = { GameTextOr(Tr(kStrMapMark), "MAP"), "SAMUS", "MENU" };
+  for (int i = 0; i < kNavButtons; i++) {
+    const Rect r = NavRect(i);
+    const bool on = i == 0;
+    UiFillRect(s, r.x, r.y, r.w, r.h, on ? RGB(152, 112, 200) : RGB(110, 110, 110));
+    UiFillRect(s, r.x + 1, r.y + 1, r.w - 2, r.h - 2, on ? RGB(60, 0, 130) : RGB(70, 70, 70));
+    UiFillRect(s, r.x + 2, r.y + 2, r.w - 4, r.h - 4, on ? RGB(255, 181, 0) : RGB(145, 145, 145));
+    DrawGameText(s, r.x + (r.w - GameTextWidth(label[i])) / 2, r.y + 4, 2, on ? RGB(0, 0, 0) : RGB(66, 66, 66), label[i]);
+  }
 }
 
 // ---- States tab -----------------------------------------------------------------
@@ -3495,10 +3755,25 @@ static void TouchDownImpl(int x, int y) {
     return;
   }
 #endif
-  for (int i = 0; i < n; i++) {
-    if (UiIn(TabRect(i), x, y)) {
-      SelectTab(tabs[i]);
+  if (g_tab == TAB_MAP) {   // no tab bar there: the HUD at the top and the buttons at the bottom, but under a window
+    if (g_modal == MODAL_NONE && y < 26) {
+      HudBarTouch(x);
       return;
+    }
+    if (g_modal == MODAL_NONE && UiIn(NavRect(1), x, y)) {
+      SelectTab(TAB_STATUS);
+      return;
+    }
+    if (g_modal == MODAL_NONE && UiIn(NavRect(2), x, y)) {
+      SelectTab(TAB_OPTIONS);
+      return;
+    }
+  } else {
+    for (int i = 0; i < n; i++) {
+      if (UiIn(TabRect(i), x, y)) {
+        SelectTab(tabs[i]);
+        return;
+      }
     }
   }
   // A window swallows every touch below the tab bar.
@@ -3570,7 +3845,7 @@ void BottomUi_TouchUp(void) {
 
 int BottomUi_HudHidden(void) {
   if (!g_ui.hud_auto_hide) return 0;
-  return g_tab == TAB_STATUS ? 1 : g_tab == TAB_MAP ? 2 : 0;
+  return g_tab == TAB_STATUS ? 1 : g_tab == TAB_MAP ? 3 : 0;   // the MAP page has the status half too
 }
 
 void BottomUi_Busy(void) {
@@ -3589,8 +3864,14 @@ void BottomUi_Busy(void) {
 
 static void DrawBottom(const UiPerf *p) {
   Surface s = UiDraw_Screen(GFX_BOTTOM);
-  UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
-  DrawTabBar(s);
+  if (g_tab == TAB_MAP) {
+    UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
+    DrawHudBar(s);
+    DrawNavButtons(s);
+  } else {
+    UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
+    DrawTabBar(s);
+  }
   switch (g_tab) {
   case TAB_MAP:     DrawMap(s, p); break;
   case TAB_STATUS:  DrawStatus(s); break;
@@ -3621,11 +3902,11 @@ static void DrawBottom(const UiPerf *p) {
   DrawUpdatePrompt(s);
   g_drawing_overlay = false;
   if (g_toast[0]) {
-    // On the map the bottom rows hold the warp buttons, so use the info line there.
-    const int y = g_tab == TAB_MAP && g_modal == MODAL_NONE ? 201 : SCREEN_H - 12;
-    const int w = g_tab == TAB_MAP && g_modal == MODAL_NONE ? 222 : SCREEN_W;
-    UiFillRect(s, 0, y - 2, w, 12, COL_BG);
-    UiDrawText(s, g_tab == TAB_MAP ? 4 : 8, y, 1, COL_WARN, g_toast);
+    // On the map the bottom rows hold the buttons, so it goes inside the frame there.
+    const bool map = g_tab == TAB_MAP && g_modal == MODAL_NONE;
+    const int y = map ? MAP_VIEW_Y1 - 10 : SCREEN_H - 12;
+    UiFillRect(s, map ? MAP_X0 : 0, y - 2, map ? MAP_W : SCREEN_W, 12, map ? RGB(0, 0, 0) : COL_BG);
+    UiDrawText(s, map ? MAP_X0 + 4 : 8, y, 1, COL_WARN, g_toast);
   }
   DrawStandingNotice(s);
   DrawDevFtp(s);
@@ -3714,6 +3995,7 @@ static void PartAdd(Rect r) {
 
 // The low-energy blink and its start or end: the tab buttons alone. The unlock notice sits over them: they wait for it.
 static void TabBlinkUpdate(void) {
+  if (g_tab == TAB_MAP) return;   // its HUD blinks instead (HudBarKey)
   const int warn = TabWarn();
   if (warn == g_tab_warn_drawn && (!warn || TabBright() == g_tab_bright_drawn)) return;
   if (RetroAch_Toast()) return;
@@ -3727,9 +4009,14 @@ static void LiveUpdate(const UiPerf *p) {
   if (g_tab == TAB_STATUS && GameTimeKey() != g_time_drawn) {
     DrawStatusTime(s);
     PartAdd(kStatusTimeRect);
-  } else if (g_tab == TAB_MAP && g_mark.valid && (bool)((p->frames / 15) & 1) != g_mark.on) {
-    MarkSet(s, !g_mark.on);
-    PartAdd(g_mark.r);
+  } else if (g_tab == TAB_MAP) {   // the HUD and the mark on different frames: a part is one rectangle
+    if (HudBarKey() != g_hud_bar_key) {
+      DrawHudBar(s);
+      PartAdd((Rect){ 0, 0, SCREEN_W, kHudBarH });
+    } else if (g_mark.valid && !g_part && (bool)((p->frames / 15) & 1) != g_mark.on) {
+      MarkSet(s, !g_mark.on);
+      PartAdd(g_mark.r);
+    }
   }
 }
 
@@ -3757,6 +4044,13 @@ bool BottomUi_Frame(const UiPerf *p) {
     if (game_state != 0x08 && memcmp(&o, &g_saved_options, sizeof(o)) != 0) SaveConfig();
   }
   g_ui_frames = p->frames;
+  {   // entering another room brings the map back to Samus
+    static uint16_t seen_room;
+    if (Cheats_InGameplay() && room_ptr != seen_room) {
+      seen_room = room_ptr;
+      if (!g_map_follow || !g_map_centre) MapBackToSamus(), g_dirty = 2;
+    }
+  }
   const char *why = NULL;   // what asked for a redraw this frame, for the debug log
   {
     static const char *notice_seen;

@@ -80,6 +80,8 @@ uint32_t SmMap_AreaKey(int area) {
   for (int i = 0; bits && i < 256; i++) h = (h ^ bits[i]) * 16777619u;
   if (area >= 0 && area < 6) h = (h ^ boss_bits_for_area[area]) * 16777619u;
   for (int i = 0; i < 0x40; i++) h = (h ^ item_bit_array[i]) * 16777619u;   // the item marks
+  for (int i = 0; i < 0x20; i++) h = (h ^ opened_door_bit_array[i]) * 16777619u;   // the door marks,
+  for (int i = 0; i < 4; i++) h = (h ^ events_that_happened[i]) * 16777619u;       // and the rooms' states
   return (h ^ (SmMap_HasMapStation(area) ? 1u : 0u)) * 16777619u;
 }
 
@@ -404,6 +406,74 @@ void SmMap_PickupCounts(int area, int total[kSmPickupKinds], int taken[kSmPickup
     total[p->kind]++;
     if (SmMap_PickupTaken(p)) taken[p->kind]++;
   }
+}
+
+// ---- Doors ------------------------------------------------------------------------
+// Coloured door caps in bank $84: grey, yellow, green and red, four headers each (6 bytes apart): on the right wall
+// (facing left), on the left one, on the floor and on the ceiling. The argument is the door's bit; a grey door's also
+// holds what opens it in bits 10-14 (PlmSetup_C794_GreyDoor).
+#define kDoorPlmFirst 0xC842
+
+static SmDoor g_doors[kSmMaxDoors];
+static int g_door_count = -1;
+
+static void AddDoorsOfState(const SmRoom *r, uint16_t state) {
+  const uint16_t plms = Word(RomPtr(0x8F0000 | (uint16_t)(state + 20)));
+  if (plms < 0x8000) return;
+  for (const uint8_t *e = RomPtr(0x8F0000 | plms); Word(e) != 0; e += 6) {
+    const int k = Word(e) - kDoorPlmFirst;
+    if (k < 0 || k >= 16 * 6 || k % 6 || g_door_count >= kSmMaxDoors) continue;
+    const int col = r->x + e[2] / 16, row = r->y + 1 + e[3] / 16;
+    if (col >= kSmMapCols || row >= kSmMapRows) continue;
+    const int color = k / 24;
+    g_doors[g_door_count++] = (SmDoor){ r, state, (uint16_t)(Word(e + 4) & (color == kSmDoorGrey ? 0x83FF : 0xFFFF)),
+                                        (uint8_t)col, (uint8_t)row, (uint8_t)(k / 6 % 4), (uint8_t)color };
+  }
+}
+
+// Walks a room's state list as HandleRoomDefStateSelect does. With `add`, every state's doors are added; without it,
+// returns the state the room would load in now. The condition on the door used (0xE5EB) is taken as not met.
+static uint16_t WalkStates(const SmRoom *r, bool add) {
+  uint16_t a = (uint16_t)(r->header + 11);
+  for (int guard = 0; guard < 16; guard++) {
+    const uint8_t *p = RomPtr(0x8F0000 | a);
+    const uint8_t boss = r->area < 8 ? boss_bits_for_area[r->area] : 0;
+    int arg = 0;
+    bool met = false;
+    switch (Word(p)) {
+    case 0xE5E6:
+      if (add) AddDoorsOfState(r, (uint16_t)(a + 2));
+      return (uint16_t)(a + 2);
+    case 0xE5EB: arg = 2; break;
+    case 0xE5FF: met = boss & 1; break;
+    case 0xE612: arg = 1, met = events_that_happened[p[2] >> 3] >> (p[2] & 7) & 1; break;
+    case 0xE629: arg = 1, met = (boss & p[2]) != 0; break;
+    case 0xE652: met = (collected_items & 4) && samus_max_missiles; break;
+    case 0xE669: met = samus_max_power_bombs != 0; break;
+    case 0xE640: case 0xE676: break;
+    default: return 0;
+    }
+    const uint16_t state = Word(p + 2 + arg);
+    if (add) AddDoorsOfState(r, state);
+    else if (met) return state;
+    a = (uint16_t)(a + 4 + arg);
+  }
+  return 0;
+}
+
+const SmDoor *SmMap_Doors(int *count) {
+  if (g_door_count < 0) {
+    SmMap_Init();
+    g_door_count = 0;
+    for (int i = 0; i < g_room_count; i++) WalkStates(&g_rooms[i], true);
+  }
+  if (count) *count = g_door_count;
+  return g_doors;
+}
+
+bool SmMap_DoorLocked(const SmDoor *d) {
+  if (!(d->bit & 0x8000) && (opened_door_bit_array[d->bit >> 3] >> (d->bit & 7) & 1)) return false;
+  return WalkStates(d->room, false) == d->state;
 }
 
 // ---- Debug map unlock ------------------------------------------------------------
