@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
   Shot("cheats page");
   Tap(299, 104);                     // "?" beside ITEMS: its help
   Shot("cheats page help window, English");
-  Tap(160, 222);                     // CLOSE
+  Tap(160, 216);                     // CLOSE
   Tap(260, 55);                      // GOD
   Tap(290, 55);                      // MAX
   Tap(287 + 10, 139 + 5);            // FN on: item and beam taps edit
@@ -240,7 +240,7 @@ int main(int argc, char **argv) {
   Tap(16 + 140 - 16, 44 + 2 * 29 + 13);   // and stop: the report window, with RESUME and the cross
   Shot("report window (stopping a scene recording)");
   Tap(236 + 5, 182 + 5);             // the cross: discard
-  Tap(160, 220);                     // close
+  Tap(160, 216);                     // close
 #endif
   {   // Items: some of Brinstar's taken (the map's dots, the items window), SPOILERS off then on.
     static const int kTaken[] = { 13, 14, 15, 17, 23, 26, 38 };
@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
     Shot("map, Brinstar 2X: item dots, big = still there, small = taken");
     Tap(30, 204);                      // the items count
     Shot("items window, spoilers off");
-    Tap(160, 220);                     // CLOSE
+    Tap(160, 216);                     // CLOSE
     OptPage(kMenuGeneral);
     OptRow(kOptSpoilers);              // SPOILERS: on
     Shot("options, spoilers on");
@@ -260,7 +260,7 @@ int main(int argc, char **argv) {
     TapTab(kMap);
     Shot("map, Brinstar 2X, spoilers on");
     Tap(30, 204);
-    Tap(150, 56 + 2 * 13 + 5);         // the Norfair row
+    Tap(150, 45 + 2 * 13 + 5);         // the Norfair row
     Shot("items window, spoilers on, Norfair picked");
     Tap(160, 220);
     g_now += 1000;
@@ -272,22 +272,22 @@ int main(int argc, char **argv) {
     OptPage(kMenuControls);
     OptRow(kOptButtons);               // CHANGE BUTTONS
     Shot("controls window");
-    Tap(150 + 80 + 5, 30 + 5);         // the other tab
+    Tap(150, 38);                     // the other tab
     Shot("controls window, the other scheme");
-    Tap(40, 54 + 12 * 2 + 5);          // the RUN row
+    Tap(40, 50 + 12 * 2 + 5);          // the RUN row
     Shot("controls window, modern: RUN row waiting for its button");
     BottomUi_ButtonCaptured(1);        // Y (pad bit 1): run on Y, morph on B, X-ray and grapple follow
     Shot("controls window, modern: RUN on Y");
-    Tap(40, 54 + 12 * 7 + 5);          // the MISSILE row
+    Tap(40, 50 + 12 * 7 + 5);          // the MISSILE row
     BottomUi_ButtonCaptured(13);       // ZR (pad bit 13, New 3DS): the missile alone on ZR (P4.21)
     Shot("controls window, modern: MISSILE on ZR");
-    Tap(40, 54 + 12 * 9 + 5);          // the X-RAY row
+    Tap(40, 50 + 12 * 9 + 5);          // the X-RAY row
     BottomUi_ButtonCaptured(8);        // A, jump's button: refused, with a toast
     Shot("controls window, modern: X-RAY on jump refused");
-    Tap(80 + 5, 30 + 5);               // RESET
-    Tap(150 + 5, 30 + 5);              // the original's tab
+    Tap(250, 38);                      // RESET
+    Tap(50, 38);                       // the original's tab
     Shot("controls window, original");
-    Tap(160 + 80, 214 + 5);            // CLOSE
+    Tap(160, 216);                     // CLOSE
   }
   TapTab(kStates);
   Shot("states");
@@ -297,10 +297,10 @@ int main(int argc, char **argv) {
   Shot("states, scrolled");
   Tap(150, 60 + 5);                  // the card at the top: its detail window
   Shot("state detail window");
-  Tap(62 + 3 * 30 + 5, 172 + 5);     // a mark
-  Tap(12 + 2 * 76 + 5, 198 + 5);     // DELETE: armed
+  Tap(62 + 3 * 30 + 5, 166 + 5);     // a mark
+  Tap(13 + 2 * 75 + 5, 194 + 5);     // DELETE: armed
   Shot("state detail window, delete armed");
-  Tap(12 + 3 * 76 + 5, 198 + 5);     // CLOSE
+  Tap(13 + 3 * 75 + 5, 194 + 5);     // CLOSE
   BottomUi_Busy();
   Shot("states, please wait (a save or a dump in progress)");
   extern bool g_preview_ra_toast;
@@ -315,7 +315,7 @@ int main(int argc, char **argv) {
   Shot("achievements, scrollbar to the end");
   Tap(150, 130);                     // a card: its detail window
   Shot("achievements, detail window");
-  Tap(160, 220);                     // close
+  Tap(160, 216);                     // close
   BottomUi_TouchDown(305, 108);      // back to the top
   BottomUi_TouchUp();
   Tap(150, 108 + 2 * 34 + 10);       // the third card (missable, long title)
@@ -335,7 +335,7 @@ int main(int argc, char **argv) {
   Shot("menu");
   MenuRow(kMenuItems);
   Shot("menu, items window");
-  Tap(160, 220);                     // CLOSE
+  Tap(160, 216);                     // CLOSE
   OptPage(kMenuScreen);
   OptRow(kOptDisplay);               // DISPLAY -> PIXEL PERFECT
   Shot("options, screen: display changed");
@@ -352,11 +352,11 @@ int main(int argc, char **argv) {
   OptRow(kOptReduxList);             // the window, each tab
   for (int t = 0; t < 4; t++) {
     char what[48];
-    Tap(14 + t * 74 + 35, 46 + 8);
+    Tap(14 + t * 74 + 35, 34 + 8);
     snprintf(what, sizeof(what), "redux window, tab %d, English", t + 1);
     Shot(what);
   }
-  Tap(160, 222);                     // CLOSE
+  Tap(160, 216);                     // CLOSE
   OptPage(kMenuGeneral);
   OptRow(kOptReset);                 // RESET GAME
   Shot("options, reset window");
@@ -397,7 +397,7 @@ int main(int argc, char **argv) {
   OptRow(kOptChannel);               // CHANNEL: back
   OptRow(kOptNotes);                 // WHAT'S NEW before any check
   Shot("what's new, nothing yet");
-  Tap(160, 220);                     // CLOSE
+  Tap(160, 216);                     // CLOSE
   OptRow(kOptUpdates);               // UPDATES: check
   if (g_preview_upd_state != UPD_CHECKING) { fprintf(stderr, "UPDATES did not start a check\n"); return 1; }
   Shot("options, checking for updates");
@@ -410,7 +410,7 @@ int main(int argc, char **argv) {
   Shot("what's new, from the prompt");
   BottomUi_TouchDown(160, 120), BottomUi_TouchMove(160, 60), BottomUi_TouchUp();   // drag: scroll
   Shot("what's new, scrolled");
-  Tap(160, 220);                     // CLOSE: the prompt comes back
+  Tap(160, 216);                     // CLOSE: the prompt comes back
   Shot("update prompt: install? again");
   g_preview_upd_prompt = UPD_PROMPT_PROGRESS;
   g_preview_upd_state = UPD_DOWNLOADING;
@@ -457,11 +457,11 @@ int main(int argc, char **argv) {
     Shot(what);
     OptRow(kOptReduxList);           // the window, each tab
     for (int t = 0; t < 4; t++) {
-      Tap(14 + t * 74 + 35, 46 + 8);
+      Tap(14 + t * 74 + 35, 34 + 8);
       snprintf(what, sizeof(what), "redux window, tab %d, %s", t + 1, UiLang_Name(g_ui_lang));
       Shot(what);
     }
-    Tap(160, 222);                   // CLOSE
+    Tap(160, 216);                   // CLOSE
     OptPage(kMenuControls);
     OptRow(kOptScheme);              // CONTROLS: MODERN in one language, CLASSIC in the next
     // The game marks the missile kind each frame of gameplay (modern_controls.c); here by hand.
@@ -471,10 +471,10 @@ int main(int argc, char **argv) {
     OptRow(kOptButtons);             // the window, both tabs
     snprintf(what, sizeof(what), "controls window, scheme in use, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(ModernControls_On() ? 150 + 5 : 230 + 5, 30 + 5);
+    Tap(ModernControls_On() ? 50 : 150, 38);
     snprintf(what, sizeof(what), "controls window, other tab, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(260, 220);                   // CLOSE
+    Tap(160, 216);                   // CLOSE
     TapTab(kStatus);
     snprintf(what, sizeof(what), "status, %s, %s controls", UiLang_Name(g_ui_lang), ModernControls_On() ? "modern" : "classic");
     Shot(what);
@@ -483,7 +483,7 @@ int main(int argc, char **argv) {
     Tap(299, 104);
     snprintf(what, sizeof(what), "cheats page help window, %s", UiLang_Name(g_ui_lang));
     Shot(what);
-    Tap(160, 222);                   // CLOSE
+    Tap(160, 216);                   // CLOSE
     Tap(4 + kStatus * 34 + 15, 12);  // its own icon: the SAMUS page again
 #endif
     TapTab(kStates);
