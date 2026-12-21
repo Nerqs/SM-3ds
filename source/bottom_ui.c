@@ -47,6 +47,7 @@ UiOptions g_ui = {
   .auto_update = true,
   .update_beta = DEBUG_TOOLS != 0,   // pre-release builds follow the betas
   .new3ds_speedup = true,
+  .hud_auto_hide = 2,   // the whole HUD is on the bottom screen: none on the top one
   // On in every build: it is what makes Old 3DS playable (2DS: ~60 fps against ~25 with
   // the CPU renderer), and any frame it cannot draw goes to the CPU renderer anyway.
   // DEBUG_TOOLS builds can switch it off for the session (Debug tab, RENDERER).
@@ -57,7 +58,7 @@ UiOptions g_ui = {
 // The values are what config.ini stores (`tab`): append only.
 typedef enum { TAB_MAP, TAB_STATUS, TAB_DEBUG, TAB_STATES, TAB_OPTIONS, TAB_ACHIEVEMENTS, TAB_COUNT } Tab;
 
-typedef enum { MODAL_NONE, MODAL_RESET, MODAL_TOOLS, MODAL_RA_DETAIL, MODAL_REPORT, MODAL_STATE, MODAL_NOTES, MODAL_ITEMS, MODAL_CONTROLS, MODAL_STATUS_HELP, MODAL_REDUX_HELP } Modal;
+typedef enum { MODAL_NONE, MODAL_RESET, MODAL_TOOLS, MODAL_RA_DETAIL, MODAL_REPORT, MODAL_STATE, MODAL_NOTES, MODAL_ITEMS, MODAL_CONTROLS, MODAL_STATUS_HELP, MODAL_REDUX_HELP, MODAL_PAD_HELP } Modal;
 
 static UiRomInfo g_rom_info;
 static Tab g_tab = TAB_STATUS;
@@ -1008,7 +1009,9 @@ static void MapFadeBlend(Surface s, uint32_t frames) {
 
 static void DrawMap(Surface s, const UiPerf *p) {
   const int area = ShownMapArea();
-  const bool station = SmMap_HasMapStation(area);
+  // SPOILERS on: the whole area, the rooms not visited as a map station shows them. Only drawn so: the game's map
+  // data is not touched, and switching SPOILERS off brings back what was explored.
+  const bool station = SmMap_HasMapStation(area) || g_show_spoilers;
   int min_c = kSmMapCols, max_c = -1, min_r = kSmMapRows, max_r = -1;   // shown cells
   for (int row = 1; row < kSmMapRows; row++) {
     for (int col = 0; col < kSmMapCols; col++) {
@@ -1778,6 +1781,24 @@ static void PadHudNext(void) {
   Hud_RequestSelect(i < kHudBarItems ? kSmHudMissiles + i : kSmHudNone);
 }
 
+// ZL / ZR in gameplay (New 3DS, a trigger no weapon is on): the weapon before or after the one selected, as SELECT
+// steps through them but both ways, none between the last and the first. The modern scheme has only the missile
+// kind to pick (SELECT's job there).
+void BottomUi_HudStep(int dir) {
+  if (ModernControls_On()) {
+    HudItemTap(ModernControls_Missile() == kSmHudMissiles ? kSmHudSupers : kSmHudMissiles);
+    return;
+  }
+  const unsigned ammo[3] = { samus_missiles, samus_super_missiles, samus_power_bombs };
+  const int n = kHudBarItems + 1;   // the items, then none
+  int i = Hud_Selected() == kSmHudNone ? kHudBarItems : Hud_Selected() - kSmHudMissiles;
+  for (int k = 0; k < n; k++) {
+    i = (i + dir + n) % n;
+    if (i == kHudBarItems || (HudBarHas(i) && (i >= 3 || ammo[i]))) break;
+  }
+  Hud_RequestSelect(i < kHudBarItems ? kSmHudMissiles + i : kSmHudNone);
+}
+
 static void PadSamus(int pressed) {
   if (pressed & kUiPadUp) EqMove(0, -1);
   else if (pressed & kUiPadDown) EqMove(0, 1);
@@ -2364,7 +2385,7 @@ void BottomUi_MapStationUsed(void) {
 typedef enum {
   OPT_PACING, OPT_AUDIO, OPT_FPS, OPT_LANGUAGE, OPT_DISPLAY, OPT_WIDE, OPT_AUTO_UPDATE, OPT_CHANNEL,
   OPT_UPDATES, OPT_HUD, OPT_NOTES, OPT_SPOILERS, OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_CHARGE_PULL, OPT_AUTO_RUN,
-  OPT_HUD_SPREAD, OPT_HUD_SIDE, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_REDUX_LIST, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
+  OPT_HUD_SPREAD, OPT_HUD_SIDE, OPT_HEAVY, OPT_AIR_SPIN, OPT_AUTO_SPACE, OPT_REDUX, OPT_REDUX_LIST, OPT_PAD_HELP, OPT_VOLUME, OPT_MUSIC, OPT_SFX, OPT_RESET, OPT_COUNT
 } OptCell;
 
 // Each setting's name (kStrCount: FPS, the same in every language) and what it does.
@@ -2381,14 +2402,14 @@ static const struct { UiStr label, info; } kOpts[OPT_COUNT] = {
   [OPT_HUD_SIDE] = { kStrHudLayout, kStrOptInfoHudLayout },
   [OPT_HEAVY] = { kStrHeavy, kStrOptInfoHeavy }, [OPT_AIR_SPIN] = { kStrAirSpin, kStrOptInfoAirSpin },
   [OPT_AUTO_SPACE] = { kStrAutoSpace, kStrOptInfoAutoSpace }, [OPT_REDUX] = { kStrRedux, kStrOptInfoRedux },
-  [OPT_REDUX_LIST] = { kStrOptReduxList, kStrOptInfoRedux }, [OPT_VOLUME] = { kStrVolume, kStrOptInfoVolume },
+  [OPT_REDUX_LIST] = { kStrOptReduxList, kStrOptInfoRedux }, [OPT_PAD_HELP] = { kStrOptPadHelp, kStrOptInfoPadHelp }, [OPT_VOLUME] = { kStrVolume, kStrOptInfoVolume },
   [OPT_MUSIC] = { kStrMusic, kStrOptInfoMusic }, [OPT_SFX] = { kStrSfx, kStrOptInfoSfx },
   [OPT_RESET] = { kStrResetGame, kStrOptInfoReset },
 };
 
 enum { kPageControls, kPagePlay, kPageScreen, kPageSound, kPageGeneral, kMenuPages, kMenuRoot = -1 };
 static const struct { UiStr title; const char *en; int n; uint8_t opt[7]; } kPages[kMenuPages] = {
-  [kPageControls] = { kStrControls, "CONTROLS", 6, { OPT_CONTROLS, OPT_BUTTONS, OPT_AUTO_BOMB, OPT_AUTO_RUN, OPT_AIR_SPIN, OPT_AUTO_SPACE } },
+  [kPageControls] = { kStrControls, "CONTROLS", 7, { OPT_CONTROLS, OPT_BUTTONS, OPT_PAD_HELP, OPT_AUTO_BOMB, OPT_AUTO_RUN, OPT_AIR_SPIN, OPT_AUTO_SPACE } },
   [kPagePlay] = { kStrOptPlay, "PLAY", 4, { OPT_CHARGE_PULL, OPT_HEAVY, OPT_REDUX, OPT_REDUX_LIST } },
   [kPageScreen] = { kStrOptScreen, "SCREEN", 7, { OPT_DISPLAY, OPT_WIDE, OPT_HUD_SPREAD, OPT_HUD, OPT_HUD_SIDE, OPT_FPS, OPT_PACING } },
   [kPageSound] = { kStrOptSound, "SOUND", 4, { OPT_AUDIO, OPT_VOLUME, OPT_MUSIC, OPT_SFX } },
@@ -2539,7 +2560,7 @@ static const char *OptValue(int opt, bool *dim) {
     case UPD_ERROR: return Tr(kStrUpdsError);
     default: *dim = true; return Tr(kStrUpdsCheck);
     }
-  case OPT_BUTTONS: case OPT_REDUX_LIST: case OPT_RESET: return NULL;
+  case OPT_BUTTONS: case OPT_REDUX_LIST: case OPT_PAD_HELP: case OPT_RESET: return NULL;
   case OPT_FPS: on = false; break;                        // on, its row has the corner's icon
   case OPT_AUDIO: on = g_ui.audio_on; break;
   case OPT_SPOILERS: on = g_show_spoilers; break;
@@ -2649,6 +2670,7 @@ static void OptChange(int opt, int dir) {
   case OPT_AUTO_SPACE: g_rtl_auto_space_jump = !g_rtl_auto_space_jump; break;
   case OPT_REDUX: g_rtl_redux = !g_rtl_redux; break;
   case OPT_REDUX_LIST: OpenReduxHelp(); break;
+  case OPT_PAD_HELP: g_modal = MODAL_PAD_HELP; break;
   case OPT_SPOILERS: g_show_spoilers = !g_show_spoilers; break;
   case OPT_NOTES: OpenNotes(); break;
   case OPT_UPDATES: Updater_CheckNow(); break;   // a newer build asks (the prompt); the result shows in the row
@@ -2658,7 +2680,7 @@ static void OptChange(int opt, int dir) {
 }
 
 static bool OptOpensWindow(int opt) {
-  return opt == OPT_BUTTONS || opt == OPT_REDUX_LIST || opt == OPT_NOTES || opt == OPT_UPDATES || opt == OPT_RESET;
+  return opt == OPT_BUTTONS || opt == OPT_REDUX_LIST || opt == OPT_PAD_HELP || opt == OPT_NOTES || opt == OPT_UPDATES || opt == OPT_RESET;
 }
 
 static void MenuOpenPage(int page) {
@@ -2802,17 +2824,63 @@ static int DrawKey(Surface s, int x, int y, const char *name) {
 }
 
 // "R+X": the keys of one row with a + between them.
+// Keys pressed together ("R+X") or either one ("X/ZR").
 static void DrawKeys(Surface s, int x, int y, const char *keys) {
   char buf[32];
   snprintf(buf, sizeof(buf), "%s", keys);
-  bool first = true;
-  for (char *k = strtok(buf, "+"); k; k = strtok(NULL, "+"), first = false) {
-    if (!first) {
-      UiDrawText(s, x, y + 2, 1, COL_DIM, "+");
-      x += 8;
-    }
+  for (char *k = buf; *k;) {
+    char *end = k + strcspn(k, "+/");
+    const char sep = *end;
+    *end = 0;
     x += DrawKey(s, x, y, k) + 2;
+    if (!sep) break;
+    const char t[2] = { sep, 0 };
+    UiDrawText(s, x, y + 2, 1, COL_DIM, t);
+    x += 8;
+    k = end + 1;
   }
+}
+
+static Rect StatusHelpCloseRect(void);
+
+// ---- Bottom screen buttons window ------------------------------------------------------
+// MENU -> CONTROLS -> BOTTOM SCREEN BUTTONS: what each button does here while START holds the game, and the
+// triggers in the game (New 3DS: they also page as X and Y do).
+static void DrawPadHelpModal(Surface s) {
+  enum { kKeysX = 16, kTextX = 92, kY0 = 34, kPitch = 13 };
+  DrawWindow(s, GameTextOr(Tr(kStrOptPadHelp), "BOTTOM SCREEN BUTTONS"));
+  const struct { const char *keys, *keys_new; UiStr what; } kRows[] = {
+    { "START", NULL, kStrPhStart }, { "L", NULL, kStrPhL }, { "R", NULL, kStrPhR }, { "DPAD", NULL, kStrPhDpad },
+    { "A", NULL, kStrPhA }, { "B", NULL, kStrPhB }, { "X", "X/ZR", kStrPhNext }, { "Y", "Y/ZL", kStrPhPrev },
+    { "SELECT", NULL, kStrPhSelect },
+  };
+  int y = kY0;
+  for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); i++, y += kPitch) {
+    if (i & 1) UiFillRect(s, 12, y - 1, 296, kPitch - 1, COL_PANEL);
+    DrawKeys(s, kKeysX, y, g_is_new3ds && kRows[i].keys_new ? kRows[i].keys_new : kRows[i].keys);
+    UiDrawText(s, kTextX, y + 2, 1, COL_TEXT, Tr(kRows[i].what));
+  }
+  if (!g_is_new3ds) {
+    DrawGameButton(s, StatusHelpCloseRect(), Tr(kStrClose));
+    return;
+  }
+  y += 3;
+  UiDrawText(s, kKeysX, y + 2, 1, COL_DIM, Tr(kStrPhInGame));
+  y += kPitch;
+  for (int t = 0; t < 2; t++, y += kPitch) {
+    const ModernFace f = t ? kFaceZR : kFaceZL;
+    char buf[48];
+    if (ModernControls_TriggerUsed(f)) {   // a modern weapon is there
+      for (int w = 0; w < kModernWeapons; w++)
+        if (ModernControls_WeaponButton((ModernWeapon)w) == f)
+          snprintf(buf, sizeof(buf), "%s", Tr(w == kModernMissile ? kStrCtlMissile : w == kModernGrapple ? kStrCtlGrapple : kStrCtlXray));
+    } else {
+      snprintf(buf, sizeof(buf), "%s", Tr(ModernControls_On() ? kStrCtlMissileKind : t ? kStrPhWeaponNext : kStrPhWeaponPrev));
+    }
+    DrawKeys(s, kKeysX, y, t ? "ZR" : "ZL");
+    UiDrawText(s, kTextX, y + 2, 1, COL_TEXT, buf);
+  }
+  DrawGameButton(s, StatusHelpCloseRect(), Tr(kStrClose));
 }
 
 // A row of the window that can be changed: which button it is on. Modern: an action's button
@@ -4197,6 +4265,10 @@ static bool LoadModernMapping(const char *key, const char *value) {
 static void LoadConfig(void) {
   FILE *f = fopen(CONFIG_PATH, "r");
   if (!f) return;
+  // HUD: a config.ini from before BOTTOM SCREEN ONLY (no hud_side in it) takes the new default; one saved since keeps
+  // what the player picked.
+  int hud_hide = -1;
+  bool hud_chosen = false;
   char line[64];
   while (fgets(line, sizeof(line), f)) {
     char key[32];
@@ -4237,8 +4309,8 @@ static void LoadConfig(void) {
     else if (!strcmp(key, "wide")) g_ui.wide = v != 0;
     else if (!strcmp(key, "auto_update")) g_ui.auto_update = v != 0;
     else if (!strcmp(key, "update_beta")) g_ui.update_beta = v != 0;
-    else if (!strcmp(key, "hud_auto_hide")) g_ui.hud_auto_hide = v < 0 ? 0 : v > 2 ? 2 : v;
-    else if (!strcmp(key, "hud_side")) g_ui.hud_side = v != 0;
+    else if (!strcmp(key, "hud_auto_hide")) hud_hide = v < 0 ? 0 : v > 2 ? 2 : v;
+    else if (!strcmp(key, "hud_side")) g_ui.hud_side = v != 0, hud_chosen = true;
     else if (!strcmp(key, "spoilers")) g_show_spoilers = v != 0;
     else if (!strcmp(key, "modern_missile")) ModernControls_SetMissile(v);
     else if (!strcmp(key, "auto_bomb_jump")) AutoBomb_Set(v != 0);
@@ -4259,6 +4331,7 @@ static void LoadConfig(void) {
     else if (!strcmp(key, "debug_ftp")) g_debug_ftp = v != 0;
 #endif
   }
+  if (hud_hide >= 0 && hud_chosen) g_ui.hud_auto_hide = hud_hide;
   fclose(f);
 }
 
@@ -4275,6 +4348,106 @@ static void SelectTab(Tab t) {
   g_menu_slider = -1;
   g_ra_focus = 0;
   if (t == TAB_STATES) RefreshSlots(), g_st_sel = 0, g_st_scroll = 0;
+}
+
+// ---- Before a game: Samus's face -----------------------------------------------------
+// On the title, the file select and the game's options (and the demos between them) the bottom screen shows only the
+// face Samus has in a new game's introduction, blinking as there, and MENU, which opens the menu as in the game.
+// Everything from the ROM when first shown: the introduction's tiles and the face's tilemap (as
+// CinematicFunction_Intro_Initial loads them, VRAM 0 and BG2's 0x4800), its palettes (kPalettes_Intro), and the eyes'
+// tiles of the blink (CinematicBgPreInstr_SamusBlink's instructions write them into the tilemap's rows 13 and 14).
+static bool TitleView(void) {
+  return game_state <= 5 || game_state >= 0x28;   // and the title's demos (0x28-0x2C)
+}
+static bool TitlePage(void) { return TitleView() && !MenuTab(); }
+
+static struct { bool tried, ok; uint8_t tiles[0x8000], map[0x800]; } *g_face;
+static int g_blink_drawn = -1;
+enum { kTitleX = 32, kTitleY = 8, kTitleRow0 = 2, kTitleRows = 24 };   // the tilemap's rows shown
+static Rect TitleMenuRect(void) { return (Rect){ 113, 212, 94, 24 }; }
+
+// The game's decompressor (DecompressToMem), reading the ROM by itself: the game's own keeps its position in RAM.
+static void FaceDecompress(uint32_t src, uint8_t *dst, int cap) {
+  int at = 0;
+#define NEXT() (src_b = *RomPtr(src), src = ((src & 0xFFFF) == 0xFFFF) ? src + 0x8001 : src + 1, src_b)
+  uint8_t src_b;
+  for (;;) {
+    uint8_t b = NEXT(), cmd;
+    int len;
+    if (b == 0xFF) break;
+    if ((b & 0xE0) == 0xE0) cmd = (uint8_t)((8 * b) & 0xE0), len = ((b & 3) << 8 | NEXT()) + 1;
+    else cmd = b & 0xE0, len = (b & 0x1F) + 1;
+    if (cmd & 0x80) {
+      const uint8_t inv = cmd & 0x20 ? 0xFF : 0;
+      int from;
+      if (cmd >= 0xC0) from = at - NEXT();
+      else { from = NEXT(); from += NEXT() * 256; }
+      while (len--) { if (at < cap && from >= 0 && from < cap) dst[at] = dst[from] ^ inv; at++, from++; }
+    } else if (cmd == 0x20) {
+      b = NEXT();
+      while (len--) { if (at < cap) dst[at] = b; at++; }
+    } else if (cmd == 0x40) {
+      const uint8_t b1 = NEXT(), b2 = NEXT();
+      for (int i = 0; i < len; i++, at++) if (at < cap) dst[at] = i & 1 ? b2 : b1;
+    } else if (cmd == 0x60) {
+      b = NEXT();
+      while (len--) { if (at < cap) dst[at] = b++; at++; }
+    } else {
+      while (len--) { b = NEXT(); if (at < cap) dst[at] = b; at++; }
+    }
+  }
+#undef NEXT
+}
+
+static bool FaceLoad(void) {
+  if (g_face) return g_face->ok;
+  g_face = calloc(1, sizeof(*g_face));
+  if (!g_face) return false;
+  FaceDecompress(0x95F90E, g_face->tiles, sizeof(g_face->tiles));
+  FaceDecompress(0x9788CC, g_face->map, sizeof(g_face->map));
+  g_face->ok = true;
+  return true;
+}
+
+// The eyes: open, then half shut and shut for a few frames every four seconds or so, as in the introduction.
+static int BlinkStep(void) {
+  const int t = (int)(g_ui_frames % 240);
+  return t < 6 ? 1 : t < 14 ? 2 : t < 20 ? 1 : 0;
+}
+
+static uint16_t FaceEntry(int row, int col, int blink) {
+  // The eyes are tiles 0x389-0x38B over 0x399-0x39B; half shut 0x31D-0x31F / 0x32D-0x32F, shut 0x33A-0x33C / 0x34A-0x34C.
+  static const uint16_t kEyes[3][2] = { { 0x0F89, 0x0F99 }, { 0x0F1D, 0x0F2D }, { 0x0F3A, 0x0F4A } };
+  if ((row == 13 || row == 14) && col >= 17 && col <= 19) return (uint16_t)(kEyes[blink][row - 13] + col - 17);
+  return (uint16_t)(g_face->map[(row * 32 + col) * 2] | g_face->map[(row * 32 + col) * 2 + 1] << 8);
+}
+
+static void DrawFaceTile(Surface s, int row, int col, int blink) {
+  const uint16_t e = FaceEntry(row, col, blink);
+  const uint16_t *pal = (const uint16_t *)RomPtr(0x8CE3E9) + (e >> 10 & 7) * 16;
+  const uint8_t *g = g_face->tiles + (e & 0x3FF) * 32;
+  const int x0 = kTitleX + col * 8, y0 = kTitleY + (row - kTitleRow0) * 8;
+  for (int y = 0; y < 8; y++) {
+    const int sy = (e & 0x8000) ? 7 - y : y;
+    for (int x = 0; x < 8; x++) {
+      const int bit = (e & 0x4000) ? x : 7 - x;
+      const uint8_t *r = g + sy * 2;
+      const int c = (r[0] >> bit & 1) | (r[1] >> bit & 1) << 1 | (r[16] >> bit & 1) << 2 | (r[17] >> bit & 1) << 3;
+      UiFillRect(s, x0 + x, y0 + y, 1, 1, c ? Bgr555ToRgb(pal[c]) : RGB(0, 0, 0));
+    }
+  }
+}
+
+static void DrawTitlePage(Surface s) {
+  UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
+  if (FaceLoad()) {
+    const int blink = BlinkStep();
+    for (int row = kTitleRow0; row < kTitleRow0 + kTitleRows; row++)
+      for (int col = 0; col < 32; col++) DrawFaceTile(s, row, col, blink);
+    g_blink_drawn = blink;
+  }
+  DrawSystemStatus(s);
+  DrawGameButton(s, TitleMenuRect(), "MENU");
 }
 
 static void TouchDownImpl(int x, int y) {
@@ -4298,6 +4471,10 @@ static void TouchDownImpl(int x, int y) {
     return;
   }
 #endif
+  if (TitlePage() && g_modal == MODAL_NONE) {   // before a game: MENU only
+    if (UiIn(TitleMenuRect(), x, y)) SelectTab(TAB_OPTIONS);
+    return;
+  }
   if (GamePage()) {   // no tab bar there: the HUD at the top and the buttons at the bottom, but under a window
     if (g_modal == MODAL_NONE && SideHud() && x >= kSideX && y >= kSideY0 && y < 210) {
       SideHudTouch(y);
@@ -4331,6 +4508,7 @@ static void TouchDownImpl(int x, int y) {
   case MODAL_CONTROLS: ControlsModalTouch(x, y); return;
   case MODAL_STATUS_HELP: StatusHelpTouch(x, y); return;
   case MODAL_REDUX_HELP: ReduxHelpTouch(x, y); return;
+  case MODAL_PAD_HELP: if (UiIn(StatusHelpCloseRect(), x, y)) g_modal = MODAL_NONE; return;
 #if DEBUG_TOOLS
   case MODAL_TOOLS: ToolsModalTouch(x, y); return;
 #endif
@@ -4513,7 +4691,7 @@ static int FocusList(int *first) {
   case MODAL_RESET: out[n++] = NoRect(), out[n++] = YesRect(); break;   // CANCEL first
   case MODAL_NOTES: out[n++] = NotesCloseRect(); break;                 // up and down scroll it
   case MODAL_RA_DETAIL: out[n++] = RaDetailCloseRect(); break;
-  case MODAL_STATUS_HELP: out[n++] = StatusHelpCloseRect(); break;
+  case MODAL_STATUS_HELP: case MODAL_PAD_HELP: out[n++] = StatusHelpCloseRect(); break;
   case MODAL_STATE:
     for (int i = 0; i < 4; i++) out[n++] = StButtonRect(i);
     for (int i = 0; i < kStateMarks; i++) out[n++] = StMarkRect(i);
@@ -4723,7 +4901,9 @@ static void DrawBottom(const UiPerf *p) {
     else g_focus_window = -1;
   }
   bool window = false;   // one that covers the page, but for its edges: black there, and the clock above it
-  if (GamePage()) {
+  if (TitlePage() && g_modal == MODAL_NONE) {
+    DrawTitlePage(s);
+  } else if (GamePage()) {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, RGB(0, 0, 0));
     window = g_modal != MODAL_NONE && g_modal != MODAL_RESET && g_modal != MODAL_REPORT;
     if (!window) DrawHudBar(s);
@@ -4732,7 +4912,7 @@ static void DrawBottom(const UiPerf *p) {
     UiFillRect(s, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
     DrawTabBar(s);
   }
-  switch (g_tab) {
+  switch (TitlePage() && g_modal == MODAL_NONE ? TAB_COUNT : g_tab) {
   case TAB_MAP:     DrawMap(s, p); break;
   case TAB_STATUS:
     if (SamusPage()) DrawSamus(s);
@@ -4760,6 +4940,7 @@ static void DrawBottom(const UiPerf *p) {
   case MODAL_CONTROLS: DrawControlsModal(s); break;
   case MODAL_STATUS_HELP: DrawStatusHelpModal(s); break;
   case MODAL_REDUX_HELP: DrawReduxHelpModal(s); break;
+  case MODAL_PAD_HELP: DrawPadHelpModal(s); break;
 #if DEBUG_TOOLS
   case MODAL_TOOLS: DrawToolsModal(s); break;
   case MODAL_REPORT: DrawReportModal(s); break;
@@ -4797,7 +4978,7 @@ static void DrawBottom(const UiPerf *p) {
 static bool LiveOk(void);
 static bool UiIsLive(void) {
   switch (g_modal) {
-  case MODAL_NONE: case MODAL_RESET: case MODAL_RA_DETAIL: case MODAL_NOTES: case MODAL_ITEMS: case MODAL_CONTROLS: case MODAL_STATUS_HELP: case MODAL_REDUX_HELP: break;
+  case MODAL_NONE: case MODAL_RESET: case MODAL_RA_DETAIL: case MODAL_NOTES: case MODAL_ITEMS: case MODAL_CONTROLS: case MODAL_STATUS_HELP: case MODAL_REDUX_HELP: case MODAL_PAD_HELP: break;
 #if DEBUG_TOOLS
   // The tools window covers the tab: only the scene recorder's frame count moves by itself (the rest changes on a tap).
   case MODAL_TOOLS: return SceneRec_Active() || FtpServer_Running();
@@ -4890,6 +5071,15 @@ static void LiveUpdate(const UiPerf *p) {
   // The install-only FTP strip covers the bottom rows: a partial redraw would paint over it.
   if (FtpServer_InstallOnly()) return;
   Surface s = UiDraw_Screen(GFX_BOTTOM);
+  if (TitlePage()) {   // only the eyes change
+    if (g_modal == MODAL_NONE && g_face && g_face->ok && BlinkStep() != g_blink_drawn) {
+      g_blink_drawn = BlinkStep();
+      for (int row = 13; row <= 14; row++)
+        for (int col = 17; col <= 19; col++) DrawFaceTile(s, row, col, g_blink_drawn);
+      PartAdd((Rect){ kTitleX + 17 * 8, kTitleY + (13 - kTitleRow0) * 8, 24, 16 });
+    }
+    return;
+  }
   if (g_tab == TAB_STATUS && !SamusPage() && GameTimeKey() != g_time_drawn) {
     DrawStatusTime(s);
     PartAdd(kStatusTimeRect);

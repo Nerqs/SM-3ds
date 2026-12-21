@@ -101,6 +101,8 @@ void BottomUi_ButtonCaptured(int pad_bit);
 // a pointer that A taps with. The main loop runs no game frame meanwhile.
 bool BottomUi_StartPaused(void);
 void BottomUi_SetStartPaused(bool on);
+// ZL / ZR in gameplay, on a trigger no weapon uses: the previous (-1) or next (1) weapon on the HUD.
+void BottomUi_HudStep(int dir);
 enum {
   kUiPadUp = 1 << 0, kUiPadDown = 1 << 1, kUiPadLeft = 1 << 2, kUiPadRight = 1 << 3, kUiPadA = 1 << 4, kUiPadB = 1 << 5,
   kUiPadX = 1 << 6, kUiPadY = 1 << 7, kUiPadL = 1 << 8, kUiPadR = 1 << 9, kUiPadSelect = 1 << 10,

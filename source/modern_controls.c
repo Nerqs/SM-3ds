@@ -72,6 +72,13 @@ ModernFace ModernControls_WeaponButton(ModernWeapon w) {
   return p == kOnZL ? kFaceZL : p == kOnZR ? kFaceZR : g_face[p];
 }
 
+bool ModernControls_TriggerUsed(ModernFace trigger) {
+  if (!ModernControls_On()) return false;
+  for (int w = 0; w < kModernWeapons; w++)
+    if (ModernControls_WeaponButton((ModernWeapon)w) == trigger) return true;
+  return false;
+}
+
 int ModernControls_ActionWeapon(ModernAction a) {
   for (int w = 0; w < kModernWeapons; w++)
     if (g_weapon_place[w] == (int)a) return w;

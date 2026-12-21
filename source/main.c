@@ -601,6 +601,7 @@ static int UiPadBits(u32 k) {
     { KEY_DUP, kUiPadUp }, { KEY_DDOWN, kUiPadDown }, { KEY_DLEFT, kUiPadLeft }, { KEY_DRIGHT, kUiPadRight },
     { KEY_A, kUiPadA }, { KEY_B, kUiPadB }, { KEY_X, kUiPadX }, { KEY_Y, kUiPadY }, { KEY_L, kUiPadL }, { KEY_R, kUiPadR },
     { KEY_SELECT, kUiPadSelect },
+    { KEY_ZL, kUiPadY }, { KEY_ZR, kUiPadX },   // New 3DS: the triggers page through the bottom screen as Y and X do
   };
   int bits = 0;
   for (unsigned i = 0; i < sizeof(kMap) / sizeof(kMap[0]); i++)
@@ -949,12 +950,13 @@ int main(int argc, char** argv) {
         }
         if (up & BIT(b)) HandleCommand(b, false);
       }
-      // ZL and ZR (New 3DS) are no SNES buttons: only the modern scheme's weapons use them
-      // (modern_controls.h), and the CONTROLS window can put a weapon on them.
+      // ZL and ZR (New 3DS) are no SNES buttons: the modern scheme's weapons can be put on them (modern_controls.h,
+      // the CONTROLS window); a trigger that has none steps through the HUD's weapons, ZL left and ZR right.
       static const struct { int button, pad; } kTriggers[] = { { BTN_ZL, kModernPadZL }, { BTN_ZR, kModernPadZR } };
       for (int t = 0; t < 2; t++) {
         if (down & BIT(kTriggers[t].button)) {
           if (capturing) BottomUi_ButtonCaptured(__builtin_ctz(kTriggers[t].pad));
+          else if (!ModernControls_TriggerUsed(t ? kFaceZR : kFaceZL)) { if (game_state == 0x08) BottomUi_HudStep(t ? 1 : -1); }
           else g_input1_state |= kTriggers[t].pad;
         }
         if (up & BIT(kTriggers[t].button)) g_input1_state &= ~kTriggers[t].pad;

@@ -163,6 +163,16 @@ int main(int argc, char **argv) {
   BottomUi_Init(&rom);
   while (SmMap_ScanDoorsStep()) {}   // the console looks at a room a frame
 
+  {   // before a game (the title): Samus's face and MENU, which opens the menu; its B comes back
+    const uint16 state = game_state;
+    game_state = 1;
+    Shot("title: Samus's face, MENU");
+    perf.frames = (perf.frames / 240 + 1) * 240 + 10 - 16;   // the eyes shut (BlinkStep)
+    Shot("title: Samus's face, blinking");
+    Tap(160, 224);
+    Shot("title: MENU opened");
+    game_state = state;
+  }
   TapTab(kMap);
   Shot("map");
 #if DEBUG_TOOLS
@@ -264,6 +274,13 @@ int main(int argc, char **argv) {
     Shot("status, spoilers on");
     TapTab(kMap);
     Shot("map, Brinstar 2X, spoilers on");
+    BottomUi_SetStartPaused(true);     // X: the next area, Maridia, not visited: all of it, as a map station shows it
+    BottomUi_Pad(kUiPadX, kUiPadX);
+    BottomUi_Pad(kUiPadX, kUiPadX);
+    Shot("map, an area not visited, spoilers on: all of it");
+    BottomUi_Pad(kUiPadY, kUiPadY);
+    BottomUi_Pad(kUiPadY, kUiPadY);
+    BottomUi_SetStartPaused(false);
     Tap(30, 204);
     Tap(150, 45 + 2 * 13 + 5);         // the Norfair row
     Shot("items window, spoilers on, Norfair picked");

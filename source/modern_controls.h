@@ -61,6 +61,8 @@ bool ModernControls_ActionFromName(const char *name, ModernAction *out);
 // The trigger (kFaceZL / kFaceZR) pressed in the last translated frame, or -1: the game's CONTROLLER
 // SETTING MODE takes it for a weapon row (the triggers never reach the game).
 int ModernControls_TriggerPressed(void);
+// Whether a weapon of the modern scheme is on that trigger (kFaceZL / kFaceZR); false with the original scheme.
+bool ModernControls_TriggerUsed(ModernFace trigger);
 
 // `inputs` (the frontend's pad bits, SNES order from bit 0: B Y SELECT START Up Down Left Right
 // A X L R) as the game must see them this frame. With the original controls it returns them as
