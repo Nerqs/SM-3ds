@@ -60,6 +60,8 @@ bool SmMap_RoomOwnsCell(const SmRoom *room, int col, int row);
 
 // True if the area's map station has been used, so every existing cell shows.
 bool SmMap_HasMapStation(int area);
+// While `hide`, the area Samus is in counts as one whose station was not used: the map as it was before.
+void SmMap_HideStation(bool hide);
 // Changes when what the MAP tab shows of `area` changes: its explored cells, its bosses, its map station, the items taken
 // (the bottom screen's MAP tab redraws on it instead of every few frames).
 uint32_t SmMap_AreaKey(int area);

@@ -960,6 +960,48 @@ static void MarkInit(Surface s, int cx, int cy, bool on) {
   MarkSet(s, on);
 }
 
+// The map a station gives fades in over the one there was, kept in `old`.
+enum { kMapFadeFrames = 24, kMapFadeStep = 2 };
+static struct { bool asked, drawing_old; uint32_t *old; uint32_t start, drawn; } g_map_fade;
+
+static uint32_t *MapCanvasColumn(Surface s, int x) { return s.px + (MAP_X0 + x) * s.h + (s.h - MAP_VIEW_Y1); }
+
+static void DrawMap(Surface s, const UiPerf *p);
+static void MapFadeKeepOld(Surface s, const UiPerf *p) {
+  g_map_fade.asked = false;
+  if (!g_map_fade.old) g_map_fade.old = malloc(MAP_W * MAP_H * sizeof(uint32_t));
+  if (!g_map_fade.old) return;   // no memory: it just appears
+  const int c0 = g_map_shown.c0, c1 = g_map_shown.c1, r0 = g_map_shown.r0, r1 = g_map_shown.r1;
+  SmMap_HideStation(true);
+  g_map_fade.drawing_old = true;
+  DrawMap(s, p);
+  g_map_fade.drawing_old = false;
+  SmMap_HideStation(false);
+  g_map_shown.c0 = c0, g_map_shown.c1 = c1, g_map_shown.r0 = r0, g_map_shown.r1 = r1;
+  for (int x = 0; x < MAP_W; x++) memcpy(g_map_fade.old + x * MAP_H, MapCanvasColumn(s, x), MAP_H * sizeof(uint32_t));
+  g_map_fade.start = p->frames;
+}
+
+static void MapFadeBlend(Surface s, uint32_t frames) {
+  if (!g_map_fade.old || g_map_fade.drawing_old) return;
+  g_map_fade.drawn = frames;
+  const uint32_t at = frames - g_map_fade.start;
+  if (at >= kMapFadeFrames) {
+    free(g_map_fade.old);
+    g_map_fade.old = NULL;
+    return;
+  }
+  const uint32_t w = at * 256 / kMapFadeFrames, v = 256 - w;
+  for (int x = 0; x < MAP_W; x++) {
+    const uint32_t *old = g_map_fade.old + x * MAP_H;
+    uint32_t *px = MapCanvasColumn(s, x);
+    for (int y = 0; y < MAP_H; y++) {
+      const uint32_t a = old[y], b = px[y];
+      if (a != b) px[y] = (((a >> 8 & 0xFF00FF) * v + (b >> 8 & 0xFF00FF) * w) & 0xFF00FF00) | (((a & 0xFF00FF) * v + (b & 0xFF00FF) * w) >> 8 & 0xFF00FF);
+    }
+  }
+}
+
 static void DrawMap(Surface s, const UiPerf *p) {
   const int area = ShownMapArea();
   const bool station = SmMap_HasMapStation(area);
@@ -981,11 +1023,14 @@ static void DrawMap(Surface s, const UiPerf *p) {
   // The view sits on Samus when she is in this area, else on the middle of what the area shows, until it is moved.
   int sa, sc, sr;
   const bool samus_here = SmMap_SamusCell(&sa, &sc, &sr) && sa == area;
-  if (g_map_centre) {
-    if (samus_here) MapCentreOn(sc, sr);
-    else MapCentreOn((g_map_shown.c0 + g_map_shown.c1) / 2, (g_map_shown.r0 + g_map_shown.r1) / 2);
+  if (!g_map_fade.drawing_old) {   // that one where the new map will be
+    if (g_map_centre) {
+      if (samus_here) MapCentreOn(sc, sr);
+      else MapCentreOn((g_map_shown.c0 + g_map_shown.c1) / 2, (g_map_shown.r0 + g_map_shown.r1) / 2);
+    }
+    MapClampScroll();
+    if (g_map_fade.asked) MapFadeKeepOld(s, p);
   }
-  MapClampScroll();
 
   DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
   DrawMapGrid(s, g_scroll_x, g_scroll_y);
@@ -1025,6 +1070,7 @@ static void DrawMap(Surface s, const UiPerf *p) {
     if (MapMore(dir)) DrawPauseSprite(s, r.x + r.w / 2, r.y + r.h / 2, kSprite[dir], 0x0600);
   }
   UiNoClip();
+  MapFadeBlend(s, p->frames);
   if (samus_here) MarkInit(s, MapPxX(sc) + MAP_CELL / 2, MapPxY(sr) + MAP_CELL / 2, (p->frames / 15) & 1);
 
   {   // the items taken, on the frame's bottom edge
@@ -2101,6 +2147,15 @@ void BottomUi_GameReset(void) {
   Toast(Tr(kStrGameReset));
 }
 
+static void SelectTab(Tab t);
+void BottomUi_MapStationUsed(void) {
+  if (g_modal == MODAL_REPORT) return;   // a capture being written up stays
+  SelectTab(TAB_MAP);
+  MapBackToSamus();
+  g_map_fade.asked = true;
+  g_dirty = 2;
+}
+
 // ---- The MENU page ----------------------------------------------------------------
 // The OPTIONS tab in the pause screen's frame: a list of orange rows, each opening a page of settings (its name in the
 // frame, the arrows beside it change the page), another tab or a window. A tap on a setting picks and changes it, and the
@@ -2402,8 +2457,6 @@ static void OptChange(int opt, int dir) {
 static bool OptOpensWindow(int opt) {
   return opt == OPT_BUTTONS || opt == OPT_REDUX_LIST || opt == OPT_NOTES || opt == OPT_UPDATES || opt == OPT_RESET;
 }
-
-static void SelectTab(Tab t);
 
 static void MenuOpenPage(int page) {
   g_menu_page = page;
@@ -4701,6 +4754,7 @@ bool BottomUi_Frame(const UiPerf *p) {
       why = "standing notice changed";
     }
   }
+  if (g_map_fade.old && g_tab == TAB_MAP && g_modal == MODAL_NONE && p->frames - g_map_fade.drawn >= kMapFadeStep) g_dirty = 2;
   if (g_toast[0] && now > g_toast_until) {
     g_toast[0] = 0;
     g_dirty = 2;

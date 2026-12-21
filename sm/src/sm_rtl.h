@@ -178,6 +178,9 @@ extern uint16 g_rtl_typewriter_count, g_rtl_typewriter_room;
 // 0 when it is gone. g_rtl_message_box_vram is the VRAM word address of its top border row.
 // The game's RAM is left alone: only VRAM changes.
 extern void (*g_rtl_message_box_hook)(int shown);
+// 3DS port, map stations without the pause menu: when set, the game does not open its pause map once MAP DATA ACCESS
+// COMPLETED. closes. It gives Samus back at once (as the end of that pause does), plays on, and calls this.
+extern void (*g_rtl_map_station_hook)(void);
 // 3DS port, one language for the game and the port (docs/PLAN.md P4.9): when set, OPTION MODE's
 // ENGLISH TEXT / JAPANESE TEXT rows become one LANGUAGE entry (row 1; row 2 shows the language and
 // the cursor skips it) that opens a list of the port's languages, a screen of its own

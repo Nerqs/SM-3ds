@@ -124,6 +124,8 @@ void BottomUi_Toast(const char *msg);
 void BottomUi_StateSaved(int slot, bool ok, const uint16_t *shot);   // `shot`: the top screen, 200x120 RGB565, or NULL
 void BottomUi_StateLoaded(int slot, bool ok);
 void BottomUi_GameReset(void);
+// A map station was used (g_rtl_map_station_hook): the MAP page, on Samus, where the new map fades in over the old one.
+void BottomUi_MapStationUsed(void);
 // A state was deleted or written from outside the States tab (the remote control): rescan the list.
 void BottomUi_StatesChanged(void);
 

@@ -794,6 +794,7 @@ int main(int argc, char** argv) {
 
   UiRomInfo ui_rom = { rom.name, rom.sha1, rom.had_header, APP_VERSION_LABEL };
   BottomUi_Init(&ui_rom);
+  g_rtl_map_station_hook = BottomUi_MapStationUsed;
   RetroAch_Init();
   // Pre-release builds (the ones with the debug tools) follow the betas, the others the releases.
   Updater_Init(g_ui.auto_update, g_ui.update_beta);

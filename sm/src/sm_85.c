@@ -6,6 +6,7 @@
 uint16 message_box_das0l_value;
 void (*g_rtl_message_box_hook)(int shown);   // 3DS port, see sm_rtl.h
 uint16 g_rtl_message_box_vram;
+void (*g_rtl_map_station_hook)(void);
 
 static void MessageBoxHook(int shown) {
   if (g_rtl_message_box_hook) g_rtl_message_box_hook(shown);
@@ -416,7 +417,12 @@ CoroutineRet DisplayMessageBox_Async(uint16 a) {  // 0x858080
   QueueSamusMovementSfx();
 
   if (message_box_index == 20) {
-    game_state = kGameState_12_Pausing;
+    if (g_rtl_map_station_hook) {   // 3DS port: no pause map, the frontend shows it
+      CallSomeSamusCode(0xC);
+      g_rtl_map_station_hook();
+    } else {
+      game_state = kGameState_12_Pausing;
+    }
   }
   COROUTINE_END(0);
   //  else if (message_box_index == 28 || message_box_index == 23) {

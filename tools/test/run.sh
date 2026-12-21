@@ -90,6 +90,9 @@ check speed-jump "speed_jump_test: OK" "$(grep -q '^speed_jump_test: OK$' "$OUT/
 echo "redux: REDUX's ROM data in and out with the option, and a shorter door transition (P4.26)"
 WORK=$OUT/redux-test "$ROOT/tools/redux-test/run.sh" "$ROM" > "$OUT/redux-test.log" 2>&1 || true
 check redux "redux_test: OK" "$(grep -q '^redux_test: OK$' "$OUT/redux-test.log"; echo $?)"
+echo "map-station: the five map stations, with the pause map and without it (g_rtl_map_station_hook)"
+WORK=$OUT/map-station-test "$ROOT/tools/map-station-test/run.sh" "$ROM" > "$OUT/map-station-test.log" 2>&1 || true
+check map-station "map_station_test: OK" "$(grep -q '^map_station_test: OK$' "$OUT/map-station-test.log"; echo $?)"
 
 # ---- Builds (once) ------------------------------------------------------------------------
 echo "building the host test programs..."

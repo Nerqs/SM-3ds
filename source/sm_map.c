@@ -85,6 +85,9 @@ uint32_t SmMap_AreaKey(int area) {
   return (h ^ (SmMap_HasMapStation(area) ? 1u : 0u)) * 16777619u;
 }
 
+static bool g_station_hidden;
+void SmMap_HideStation(bool hide) { g_station_hidden = hide; }
+
 bool SmMap_Cell(int area, int col, int row, bool *exists, bool *explored) {
   if (area < 0 || area >= kSmAreaCount || col < 0 || col >= kSmMapCols || row < 0 || row >= kSmMapRows) return false;
   const int i = CellIndex(col, row);
@@ -227,7 +230,9 @@ int SmMap_Icons(int area, SmMapIcon *out, int max) {
   return n;
 }
 
+// The game marks the station as used when its message opens; here it counts once that closes, which is when the map comes.
 bool SmMap_HasMapStation(int area) {
+  if (area == (int)area_index && (queued_message_box_index == 0x14 || g_station_hidden)) return false;
   return area >= 0 && area < 6 && map_station_byte_array[area] != 0;
 }
 
