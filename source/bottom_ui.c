@@ -1060,9 +1060,9 @@ static void DrawTapMark(Surface s, Rect r, bool ready) {
 // R + X fires (the game's HUD draws it too, g_rtl_hud_marked) and the active one what a button holds.
 #define COL_HUD_MARKED RGB(48, 44, 14)
 static bool StatusHudMarked(int item) {
-  return ModernControls_On() ? (g_rtl_hud_marked >> item & 1) != 0 : hud_item_index == (uint16)item;
+  return ModernControls_On() ? (g_rtl_hud_marked >> item & 1) != 0 : Hud_Selected() == item;
 }
-static bool StatusHudActive(int item) { return hud_item_index == (uint16)item; }
+static bool StatusHudActive(int item) { return Hud_Selected() == item; }
 // With the modern controls a tap only marks the missile kind; the other items are the buttons' job.
 static bool StatusHudTappable(int item) {
   return !ModernControls_On() || item == kSmHudMissiles || item == kSmHudSupers;
@@ -1071,6 +1071,7 @@ static bool StatusHudTappable(int item) {
 // A long press on an item or a beam switches it on or off, as the pause menu's equipment screen does
 // (Equip_RequestToggle): a bar fills along the cell's bottom while it is held, and the switch is asked
 // for once when it is full. Lifting or sliding off the cell before that does nothing.
+static bool g_start_paused;
 enum { kEquipHoldMs = 500 };
 typedef struct { bool active, fired, beam; int index; u64 t0; } EquipHold;
 static EquipHold g_equip_hold;
@@ -1204,7 +1205,7 @@ static void DrawStatus(Surface s) {
   for (int i = 0; i < kSmItemCount; i++) {
     const Rect r = ItemRect(i);
     const bool have = (collected_items & kSmItems[i].mask) != 0;
-    const bool on = (equipped_items & kSmItems[i].mask) != 0;
+    const bool on = (Equip_Items() & kSmItems[i].mask) != 0;
     // The grapple beam (4) and the X-ray scope (5) are HUD items too.
     const int hud = kSmItems[i].mask == 0x4000 ? kSmHudGrapple : kSmItems[i].mask == 0x8000 ? kSmHudXray : -1;
     UiFillRect(s, r.x, r.y, r.w, r.h, Pressed(r) ? COL_PRESSED : hud >= 0 && StatusHudMarked(hud) ? COL_HUD_MARKED : COL_PANEL);
@@ -1232,7 +1233,7 @@ static void DrawStatus(Surface s) {
   for (int i = 0; i < kSmBeamCount; i++) {
     const Rect r = BeamRect(i);
     const bool have = (collected_beams & kSmBeams[i].mask) != 0;
-    const bool on = (equipped_beams & kSmBeams[i].mask) != 0;
+    const bool on = (Equip_Beams() & kSmBeams[i].mask) != 0;
     UiFillRect(s, r.x, r.y, r.w, r.h, Pressed(r) ? COL_PRESSED : COL_PANEL);
     UiDrawText(s, r.x + 4, r.y + 3, 1, have ? (on ? COL_GOOD : COL_WARN) : COL_FAINT, have || g_show_spoilers ? TrBeam(i) : "---");
 #if DEBUG_TOOLS
@@ -1284,7 +1285,7 @@ static void HudItemTap(int item) {
     }
     return;
   }
-  Hud_RequestSelect(hud_item_index == item ? kSmHudNone : item);
+  Hud_RequestSelect(Hud_Selected() == item ? kSmHudNone : item);
 }
 
 static void StatusTouch(int x, int y) {
@@ -1322,6 +1323,10 @@ static void StatusTouch(int x, int y) {
 #endif
   if (samus_max_reserve_health && UiIn(ReserveModeRect(), x, y)) {
     Hud_ToggleReserveMode();
+    return;
+  }
+  if (g_start_paused && UiIn((Rect){ 8, 54, 240, 15 }, x, y)) {   // MANUAL: pours the reserve, as the pause menu did
+    Hud_UseReserve();
     return;
   }
   if (UiIn(StatusHelpRect(), x, y)) {
@@ -3867,6 +3872,123 @@ void BottomUi_TouchUp(void) {
   g_dirty = 2;
 }
 
+// ---- The game held by START: the bottom screen with the buttons ---------------------
+static struct { bool shown, down; int x, y, held_frames; } g_ptr = { .x = 160, .y = 120 };   // the pointer; `down`: A held
+
+bool BottomUi_StartPaused(void) { return g_start_paused; }
+
+static bool PadOnMap(void) { return g_tab == TAB_MAP && g_modal == MODAL_NONE && Updater_Prompt() == UPD_PROMPT_NONE; }
+
+static void PointerRelease(void) {
+  if (g_ptr.down) BottomUi_TouchUp();
+  g_ptr.down = false;
+}
+
+void BottomUi_SetStartPaused(bool on) {
+  if (on == g_start_paused) return;
+  PointerRelease();
+  g_start_paused = on;
+  g_ptr.shown = on;
+  if (!on) MapBackToSamus();
+  g_ptr.held_frames = 0;
+  g_dirty = 2;
+}
+
+static void PadPage(int step) {   // MAP, SAMUS, MENU; the other tabs count as MENU
+  static const Tab kPages[3] = { TAB_MAP, TAB_STATUS, TAB_OPTIONS };
+  int at = 2;
+  for (int i = 0; i < 3; i++)
+    if (g_tab == kPages[i]) at = i;
+  SelectTab(kPages[(at + step + 3) % 3]);
+  SaveConfig();
+}
+
+// The list on screen scrolled by `dy`; false when there is none or it is at its end.
+static bool PadScroll(int dy) {
+  int *v = NULL;
+  void (*clamp)(void) = NULL;
+  if (g_modal == MODAL_NOTES) v = &g_notes_scroll, clamp = NotesClamp;
+  else if (g_modal != MODAL_NONE) return false;
+  else if (g_tab == TAB_OPTIONS) v = &g_opt_scroll, clamp = OptClampScroll;
+  else if (g_tab == TAB_STATES) v = &g_st_scroll, clamp = StClampScroll;
+  else if (g_tab == TAB_ACHIEVEMENTS) v = &g_ra_scroll, clamp = RaClampScroll;
+  if (!v) return false;
+  const int before = *v;
+  *v += dy;
+  clamp();
+  return *v != before;
+}
+
+static void PadMap(int pressed, int dx, int dy) {
+  if (dx || dy) {
+    g_map_centre = false;
+    g_scroll_x += dx, g_scroll_y += dy;
+    MapClampScroll();
+  }
+  if (pressed & kUiPadA) {   // the zoom, around the middle
+    const int old_cell = MAP_CELL, mx = g_scroll_x + MAP_W / 2, my = g_scroll_y + MAP_H / 2;
+    g_map_zoom = (g_map_zoom + 1) % MAP_ZOOMS;
+    g_scroll_x = mx * MAP_CELL / old_cell - MAP_W / 2;
+    g_scroll_y = my * MAP_CELL / old_cell - MAP_H / 2;
+    MapClampScroll();
+  }
+  if (pressed & kUiPadB) MapBackToSamus();
+  if (pressed & kUiPadX) MapStepArea(1);
+  if (pressed & kUiPadY) MapStepArea(-1);
+  if (pressed & kUiPadSelect) OpenItems(ShownMapArea());
+}
+
+static void PadPointer(int pressed, int held, int dx, int dy) {
+  if (dx || dy || (pressed & kUiPadA)) g_ptr.shown = true;
+  if (dy && !g_ptr.down && ((dy > 0 && g_ptr.y >= 190) || (dy < 0 && g_ptr.y <= 50)) && PadScroll(dy)) dy = 0;
+  g_ptr.x += dx, g_ptr.y += dy;
+  g_ptr.x = g_ptr.x < 2 ? 2 : g_ptr.x > SCREEN_W - 3 ? SCREEN_W - 3 : g_ptr.x;
+  g_ptr.y = g_ptr.y < 2 ? 2 : g_ptr.y > SCREEN_H - 3 ? SCREEN_H - 3 : g_ptr.y;
+  if (pressed & kUiPadA) {
+    PointerRelease();
+    g_ptr.down = true;
+    BottomUi_TouchDown(g_ptr.x, g_ptr.y);
+  } else if (g_ptr.down && !(held & kUiPadA)) {
+    PointerRelease();
+  } else if (g_ptr.down && (dx || dy)) {
+    BottomUi_TouchMove(g_ptr.x, g_ptr.y);
+  }
+  if ((pressed & kUiPadB) && Updater_Prompt() == UPD_PROMPT_NONE) {   // closes the window, or back to the map
+    PointerRelease();
+    if (g_modal != MODAL_NONE) g_modal = MODAL_NONE;
+    else SelectTab(TAB_MAP), SaveConfig();
+  }
+}
+
+void BottomUi_Pad(int pressed, int held) {
+  if (!g_start_paused || g_modal == MODAL_REPORT) return;
+  const bool dir = held & (kUiPadUp | kUiPadDown | kUiPadLeft | kUiPadRight);
+  g_ptr.held_frames = dir ? g_ptr.held_frames + 1 : 0;
+  const int step = g_ptr.held_frames > 12 ? 4 : 2;   // slow at first, to aim
+  const int dx = (held & kUiPadRight ? step : 0) - (held & kUiPadLeft ? step : 0);
+  const int dy = (held & kUiPadDown ? step : 0) - (held & kUiPadUp ? step : 0);
+  if (!pressed && !dir && !g_ptr.down) return;
+  g_dirty = 2;
+  if ((pressed & (kUiPadL | kUiPadR)) && Updater_Prompt() == UPD_PROMPT_NONE) {
+    PointerRelease();
+    PadPage(pressed & kUiPadR ? 1 : -1);
+    return;
+  }
+  if (PadOnMap() && !g_ptr.down) PadMap(pressed, dx, dy);
+  else PadPointer(pressed, held, dx, dy);
+}
+
+static void DrawPointer(Surface s) {
+  if (!g_start_paused || !g_ptr.shown || PadOnMap()) return;
+  static const char *const kArrow[12] = {   // # its edge, o its body
+    "#", "##", "#o#", "#oo#", "#ooo#", "#oooo#", "#ooooo#", "#oooooo#", "#oooo####", "#oo#o#", "## #oo#", "    ##",
+  };
+  for (int y = 0; y < 12; y++)
+    for (int x = 0; kArrow[y][x]; x++)
+      if (kArrow[y][x] != ' ')
+        UiFillRect(s, g_ptr.x + x, g_ptr.y + y, 1, 1, kArrow[y][x] == '#' ? RGB(0, 0, 0) : g_ptr.down ? RGB(255, 181, 0) : RGB(255, 255, 255));
+}
+
 int BottomUi_HudHidden(void) {
   if (!g_ui.hud_auto_hide) return 0;
   return g_tab == TAB_STATUS ? 1 : g_tab == TAB_MAP ? 3 : 0;   // the MAP page has the status half too
@@ -3935,6 +4057,7 @@ static void DrawBottom(const UiPerf *p) {
   DrawStandingNotice(s);
   DrawDevFtp(s);
   DrawUnlockNotice(s);
+  DrawPointer(s);
 }
 
 // Does the tab or window on screen change by itself (game values, markers, live numbers, a
@@ -4256,13 +4379,32 @@ bool BottomUi_DrawTopToastInto(uint32_t *px) {
   return true;
 }
 
+// The game held by START: PAUSED in the game's letters with a dark edge (as in Super Metroid DS), and the buttons.
+static void DrawPausePrompt(Surface s, int *w, int *h) {
+  enum { kW = 392, kH = 62 };
+  *w = kW, *h = kH;
+  // Its last corner is what dims the picture (GpuPpu3ds_SetPromptPause).
+  UiFillRect(s, kTopPromptW - 8, kTopPromptH - 8, 8, 8, 0x00000090u);
+  const char *t = GameTextOr(Tr(kStrPaused), "PAUSED");
+  const int x = (kW - GameTextWidth(t)) / 2;
+  for (int dy = -1; dy <= 1; dy++)
+    for (int dx = -1; dx <= 1; dx++) DrawGameText(s, x + dx, 4 + dy, 2, RGB(82, 81, 82), t);
+  DrawGameText(s, x, 4, 2, RGB(255, 255, 255), t);
+  const char *line[2] = { Tr(PadOnMap() ? kStrPauseMapKeys : kStrPausePointerKeys), Tr(kStrPauseKeys) };
+  for (int i = 0; i < 2; i++) UiDrawText(s, (kW - UiTextWidth(line[i], 1)) / 2, 36 + i * 12, 1, COL_TEXT, line[i]);
+}
+
 // The intro's skip hint and choice (intro_skip.h) at the bottom of the top screen: a translucent box in
 // the texture's top-left corner, its size in *w x *h.
 bool BottomUi_DrawTopPromptInto(uint32_t *px, int *w, int *h) {
   const IntroSkipShown shown = IntroSkip_Shown();
-  if (shown == kIntroSkipHidden) return false;
+  if (shown == kIntroSkipHidden && !g_start_paused) return false;
   Surface s = { px, kTopPromptW, kTopPromptH };
   UiFillRect(s, 0, 0, kTopPromptW, kTopPromptH, 0);
+  if (g_start_paused) {
+    DrawPausePrompt(s, w, h);
+    return true;
+  }
   const uint32_t fill = 0x000000C0u;   // black, alpha 0xC0 (RGBA8: alpha is the low byte)
   if (shown == kIntroSkipHint) {
     const char *t = Tr(kStrIntroSkipHint);

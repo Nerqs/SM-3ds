@@ -155,10 +155,36 @@ bool Hud_RequestSelectKeepCharge(int item) {
 
 bool Equip_RequestToggle(uint16_t items, uint16_t beams) {
   if (game_state != 0x08 || !(items | beams)) return false;
+  // Added to one still waiting (several while the game is held), Spazer and Plasma never both.
+  uint16_t want = Equip_Beams() ^ beams;
+  if ((beams & kBeamSpazer) && (want & kBeamSpazer)) want &= ~kBeamPlasma;
+  if ((beams & kBeamPlasma) && (want & kBeamPlasma)) want &= ~kBeamSpazer;
+  g_rtl_equip_toggle.items = (Equip_Items() ^ items) ^ equipped_items;
+  g_rtl_equip_toggle.beams = want ^ equipped_beams;
   g_rtl_equip_toggle.frame = nmi_frame_counter_word;
-  g_rtl_equip_toggle.items = items;
-  g_rtl_equip_toggle.beams = beams;
   return true;
+}
+
+static bool Fresh(uint16_t frame) { return (uint16_t)(nmi_frame_counter_word - frame) <= 2; }
+
+int Hud_Selected(void) {
+  return g_rtl_hud_select.item >= 0 && Fresh(g_rtl_hud_select.frame) ? g_rtl_hud_select.item : hud_item_index;
+}
+
+uint16_t Equip_Items(void) { return equipped_items ^ (Fresh(g_rtl_equip_toggle.frame) ? g_rtl_equip_toggle.items : 0); }
+uint16_t Equip_Beams(void) { return equipped_beams ^ (Fresh(g_rtl_equip_toggle.frame) ? g_rtl_equip_toggle.beams : 0); }
+
+bool Hud_UseReserve(void) {
+  if (game_state != 0x08 || reserve_health_mode != 2 || !samus_reserve_health || samus_health >= samus_max_health) return false;
+  const uint16_t room = samus_max_health - samus_health, n = samus_reserve_health < room ? samus_reserve_health : room;
+  samus_health += n;
+  samus_reserve_health -= n;
+  return true;
+}
+
+bool Pause_Allowed(void) {
+  return game_state == 0x08 && !power_bomb_flag && !time_is_frozen_flag && !door_transition_flag_enemies && area_index != 6 &&
+         samus_health != 0;
 }
 
 bool Equip_CanToggleItem(uint16_t mask) { return (collected_items & mask) && !(mask & 0xC000); }

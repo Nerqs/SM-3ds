@@ -29,6 +29,8 @@ void GpuPpu3ds_SetToast(const uint32_t *px);
 // drawn centred near the bottom edge, its alpha kept (a translucent box); NULL hides it.
 enum { kGpuPromptW = 512, kGpuPromptH = 128 };
 void GpuPpu3ds_SetPrompt(const uint32_t *px, int w, int h);
+// The prompt in the middle of the screen, the picture under it dimmed (the game held by START).
+void GpuPpu3ds_SetPromptPause(bool on);
 
 // The options menu and file select in WIDE: a fixed set of stars over the 72 px margins (their pattern would repeat).
 void GpuPpu3ds_SetMenuStars(bool on);

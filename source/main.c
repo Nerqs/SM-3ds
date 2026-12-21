@@ -173,7 +173,13 @@ static void DrawPpuFrame(bool pixel_perfect, bool clear_sides) {
 static uint16_t g_state_shot[kStateShotW * kStateShotH];
 static bool g_top_by_gpu;   // the GPU presents the top screen (see the main loop)
 
+static void PresentLastFrame(void);
+
 static bool CaptureStateShot(void) {
+  if (BottomUi_StartPaused() && g_top_by_gpu) {   // the picture without PAUSED over it
+    GpuPpu3ds_SetPrompt(NULL, 0, 0);
+    PresentLastFrame();
+  }
   const uint32_t *top = g_top_by_gpu ? GpuPpu3ds_ReadTop() : UiDraw_Screen(GFX_TOP).px;
   if (!top) return false;
   States_MakeShot(top, g_state_shot);
@@ -193,6 +199,7 @@ const uint32_t *Main_TopScreenPixelsRight(void) { return g_top_by_gpu ? GpuPpu3d
 static void SetTopPrompt(void) {
   static uint32_t prompt_px[kTopPromptW * kTopPromptH];
   int w = 0, h = 0;
+  GpuPpu3ds_SetPromptPause(BottomUi_StartPaused());
   GpuPpu3ds_SetPrompt(BottomUi_DrawTopPromptInto(prompt_px, &w, &h) ? prompt_px : NULL, w, h);
 }
 
@@ -207,6 +214,11 @@ static float Stereo3dSlider(void) {
 // top screen is currently being presented by citro3d rather than by DrawPpuFrame.
 static PpuLineCapture g_line_capture;
 static GpuFrame g_gpu_frame;
+
+// The last frame again, with whatever is over it now: no game frame runs.
+static void PresentLastFrame(void) {
+  GpuPpu3ds_DrawAndPresent(&g_gpu_frame, g_ui.pixel_perfect, Stereo3dSlider(), SmWide_Gameplay(), SmPlanes_Screen());
+}
 
 // sm-dump-NN-obj.txt: per OAM entry the raw bytes and the position tags the GPU renderer uses
 // (x/y tag; -32768 unknown, 16384 parked on purpose; h = HUD), then every sprite quad of the last
@@ -583,6 +595,19 @@ static int CirclePadAsDpad(void) {
   return bits;
 }
 
+// HID buttons as BottomUi_Pad's.
+static int UiPadBits(u32 k) {
+  static const struct { u32 key; int pad; } kMap[] = {
+    { KEY_DUP, kUiPadUp }, { KEY_DDOWN, kUiPadDown }, { KEY_DLEFT, kUiPadLeft }, { KEY_DRIGHT, kUiPadRight },
+    { KEY_A, kUiPadA }, { KEY_B, kUiPadB }, { KEY_X, kUiPadX }, { KEY_Y, kUiPadY }, { KEY_L, kUiPadL }, { KEY_R, kUiPadR },
+    { KEY_SELECT, kUiPadSelect },
+  };
+  int bits = 0;
+  for (unsigned i = 0; i < sizeof(kMap) / sizeof(kMap[0]); i++)
+    if (k & kMap[i].key) bits |= kMap[i].pad;
+  return bits;
+}
+
 static const uint8 kKbdRemap[] = { 0, 4, 5, 6, 7, 2, 3, 8, 0, 9, 1, 10, 11 };
 
 // The frontend's pad bit (modern_controls.h: B Y SELECT START Up Down Left Right A X L R) of a HID
@@ -902,6 +927,20 @@ int main(int argc, char** argv) {
 #endif
       // A CONTROLS row of the bottom screen waiting for its new button takes the press, not the game.
       const bool capturing = BottomUi_CapturingButton();
+      // START holds the game (BottomUi_StartPaused); the buttons are the bottom screen's until START again.
+      static u32 held;
+      held = (held | down) & ~up;
+      if ((down & KEY_START) && !capturing && (BottomUi_StartPaused() || Pause_Allowed())) {
+        BottomUi_SetStartPaused(!BottomUi_StartPaused());
+        down &= ~KEY_START;
+      }
+      if (BottomUi_StartPaused() && !capturing) {
+        static int circle_was;
+        const int circle = CirclePadAsDpad() >> 4;   // Up Down Left Right, as kUiPad*
+        BottomUi_Pad(UiPadBits(down) | (circle & ~circle_was), UiPadBits(held) | circle);
+        circle_was = circle;
+        down = 0;   // none for the game (what was held when it stopped still is, until released)
+      }
       for (int b = 0; b <= BTN_Y; b++) {
         if (down & BIT(b)) {
           if (capturing) BottomUi_ButtonCaptured(PadBitOfButton(b));
@@ -930,9 +969,11 @@ int main(int argc, char** argv) {
       touching = pressed;
     }
 
+    if (BottomUi_StartPaused() && (g_ui.req_reset || g_ui.req_load_state || game_state != 0x08)) BottomUi_SetStartPaused(false);
+    const bool paused = g_ui.paused || BottomUi_StartPaused();
     // The intro's skip choice holds the game (intro_skip.h): no frame runs and the sound stops.
     const bool intro_hold = IntroSkip_Frame(g_input1_state);
-    bool want_audio = g_ui.audio_on && !g_ui.paused && !intro_hold;
+    bool want_audio = g_ui.audio_on && !paused && !intro_hold;
     if (want_audio != audio_running) {
       audio_running = want_audio;
       g_audio_paused = !audio_running;
@@ -996,7 +1037,7 @@ int main(int argc, char** argv) {
     DebugPerfExtra px;   // what the perf recorder writes for this frame
     memset(&px, 0, sizeof(px));
     bool presented = false, gpu_presented = false;
-    if (!g_ui.paused && !intro_hold) {
+    if (!paused && !intro_hold) {
       // PPU drawing happens inside RtlRunFrame, so decide before running it.
       bool turbo_skip = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & 0xf) != 0;
       // FRAMES: AUTO and LOCK 30 skip the drawing of a late frame, LOCK 30 also draws one frame in two.
@@ -1186,20 +1227,22 @@ int main(int argc, char** argv) {
       }
     } else {
       presented = true;   // keep the bottom screen alive while paused
-      if (intro_hold && g_top_by_gpu) {   // the intro's choice over its last frame, which stays as it was
+      if ((intro_hold || BottomUi_StartPaused()) && g_top_by_gpu) {   // the choice, or PAUSED, over the last frame, which stays
         SetTopPrompt();
-        GpuPpu3ds_DrawAndPresent(&g_gpu_frame, g_ui.pixel_perfect, Stereo3dSlider(), SmWide_Gameplay(), SmPlanes_Screen());
+        PresentLastFrame();
       }
     }
 
-    perf.frames = frameCtr;
+    static uint32_t held_frames;   // the bottom screen's blinks go on while START holds the game
+    if (BottomUi_StartPaused()) held_frames++;
+    perf.frames = frameCtr + held_frames;
     perf.audio_ms = g_audio_ms;
     perf.audio_part_ms[0] = TicksToMs(g_audio_prof_last[kAudioProf_LockWait]);
     perf.audio_part_ms[1] = TicksToMs(g_audio_prof_last[kAudioProf_SpcLoop]);
     perf.audio_part_ms[2] = TicksToMs(g_audio_prof_last[kAudioProf_DspCycles]);
     perf.audio_part_ms[3] = TicksToMs(g_audio_prof_last[kAudioProf_Resample]);
     perf.gpu_calibration = GpuPpu3ds_CalibrationText();
-    if (!g_ui.paused) {
+    if (!paused) {
       // Light smoothing so the numbers are readable.
       perf.logic_ms += (TicksToMs(t_logic) - perf.logic_ms) * 0.1f;
       if (t_draw) perf.draw_ms += (TicksToMs(t_draw) - perf.draw_ms) * 0.1f;
@@ -1211,7 +1254,7 @@ int main(int argc, char** argv) {
     bool swapped = false;
     // Scene recorder: the frame as shown, from the framebuffer before the swap or from
     // the GPU's top target.
-    const bool record = presented && !g_ui.paused && SceneRec_WantFrame();
+    const bool record = presented && !paused && SceneRec_WantFrame();
     if (presented && !g_top_by_gpu) {
       swapped = true;
       BottomUi_DrawTopOverlay(&perf);
@@ -1268,7 +1311,7 @@ int main(int argc, char** argv) {
                 (unsigned long)(mallinfo().fordblks >> 10), (unsigned long)(linearSpaceFree() >> 10));
     }
 #endif
-    if (!g_ui.paused)
+    if (!paused)
       Debug_PerfFrame(TicksToMs(t_logic), TicksToMs(t_draw), perf.audio_ms, work_ms, presented, perf.audio_part_ms, &px);
     float window_ms = TicksToMs(now - fps_window_start);
     if (window_ms >= 1000.0f) {
@@ -1279,7 +1322,7 @@ int main(int argc, char** argv) {
       LogPeriodic(&perf);
     }
 
-    if (g_ui.paused) {
+    if (paused) {
       if (swapped) {
         gspWaitForVBlank();
         UiDraw_VBlankSeen();

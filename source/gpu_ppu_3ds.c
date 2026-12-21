@@ -903,6 +903,9 @@ void GpuPpu3ds_SetToast(const uint32_t *px) {
 static C3D_Tex g_prompt_tex;
 static bool g_prompt_on;
 static int g_prompt_w, g_prompt_h;
+static bool g_prompt_pause;
+
+void GpuPpu3ds_SetPromptPause(bool on) { g_prompt_pause = on; }
 
 void GpuPpu3ds_SetPrompt(const uint32_t *px, int w, int h) {
   g_prompt_on = px && g_ready;
@@ -1101,8 +1104,12 @@ static void DrawEye(const GpuFrame *f, bool pixel_perfect, C3D_RenderTarget *rt_
     C3D_TexBind(0, &g_prompt_tex);
     EnvTexture();
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
-    const float x0 = (400 - g_prompt_w) / 2 + text_dx, y0 = 240 - 6 - g_prompt_h;
+    const float x0 = (400 - g_prompt_w) / 2 + text_dx, y0 = g_prompt_pause ? (240 - g_prompt_h) / 2 : 240 - 6 - g_prompt_h;
     BatchBegin();
+    if (g_prompt_pause) {   // the texture's last corner is the dimming colour (BottomUi_DrawTopPromptInto)
+      const float u = (kGpuPromptW - 2.0f) / kGpuPromptW, v = 2.0f / kGpuPromptH;
+      PushQuad(0, 0, 400, 240, 0, u, v, u, v);
+    }
     PushQuad(x0, y0, x0 + g_prompt_w, y0 + g_prompt_h, 0, 0, 1, (float)g_prompt_w / kGpuPromptW,
              1.0f - (float)g_prompt_h / kGpuPromptH);
     BatchDraw();

@@ -70,3 +70,15 @@ bool Equip_CanToggleBeam(uint16_t mask);
 // The reserve tanks' mode, AUTO <-> MANUAL, as the pause menu's tanks screen switches it (the HUD's
 // AUTO mark goes with it). False outside of a room or without reserve tanks.
 bool Hud_ToggleReserveMode(void);
+// The reserve tanks poured into the energy, as that screen does in MANUAL. Only with the game held by START
+// (BottomUi_StartPaused): nothing of the game runs then. False when there is nothing to pour or no room.
+bool Hud_UseReserve(void);
+
+// What is selected and equipped, with what was asked for and not taken yet (with the game held by START the requests wait
+// for its next frame).
+int Hud_Selected(void);
+uint16_t Equip_Items(void);
+uint16_t Equip_Beams(void);
+
+// Whether START would open the pause menu now (Samus_PauseCheck's conditions: in a room, no door, no power bomb, not in Ceres).
+bool Pause_Allowed(void);

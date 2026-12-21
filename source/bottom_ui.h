@@ -94,6 +94,17 @@ void BottomUi_Busy(void);
 bool BottomUi_CapturingButton(void);
 void BottomUi_ButtonCaptured(int pad_bit);
 
+// START holds the game where it is, dimmed, with PAUSED over it (as Super Metroid DS does), and gives the buttons to the
+// bottom screen: BottomUi_Pad once a frame. L / R change the page; on the map the D-pad scrolls it; anywhere else it moves
+// a pointer that A taps with. The main loop runs no game frame meanwhile.
+bool BottomUi_StartPaused(void);
+void BottomUi_SetStartPaused(bool on);
+enum {
+  kUiPadUp = 1 << 0, kUiPadDown = 1 << 1, kUiPadLeft = 1 << 2, kUiPadRight = 1 << 3, kUiPadA = 1 << 4, kUiPadB = 1 << 5,
+  kUiPadX = 1 << 6, kUiPadY = 1 << 7, kUiPadL = 1 << 8, kUiPadR = 1 << 9, kUiPadSelect = 1 << 10,
+};
+void BottomUi_Pad(int pressed, int held);
+
 void BottomUi_TouchDown(int x, int y);
 void BottomUi_TouchMove(int x, int y);
 void BottomUi_TouchUp(void);

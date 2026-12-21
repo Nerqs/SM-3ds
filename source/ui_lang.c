@@ -269,6 +269,12 @@ static const char *const kText[kStrCount] = {
   [kStrDspDone] = "DONE. THE SOUND WILL WORK.",
   [kStrDspFailed] = "COULD NOT EXTRACT IT.",
   [kStrIntroSkipKeys] = "UP / DOWN: CHOOSE   A: GO   B: BACK TO THE INTRO",
+  // START held the game: over the dimmed top screen, the buttons of the bottom one (65 characters a line; PAUSED in the
+  // game's own letters: A-Z and digits, accents are dropped).
+  [kStrPaused] = "PAUSED",
+  [kStrPauseMapKeys] = "D-PAD: MOVE   A: ZOOM   B: SAMUS   X / Y: AREA   SELECT: ITEMS",
+  [kStrPausePointerKeys] = "D-PAD: POINTER   A: TAP   B: BACK",
+  [kStrPauseKeys] = "L / R: PAGE   START: BACK TO THE GAME",
 };
 
 static const char *g_tr[kStrCount];   // the current language's, resolved by UiLang_Set
