@@ -99,8 +99,9 @@ void SmMap_PickupCounts(int area, int total[kSmPickupKinds], int taken[kSmPickup
 
 // --- Doors ------------------------------------------------------------------------
 // The doors with a coloured cap: red (missiles), green (super missiles), yellow (power bombs) and grey (a
-// condition: a boss, the room's enemies...), found once in the rooms' PLM lists. A blue door is not a PLM: not here.
-typedef enum { kSmDoorGrey, kSmDoorYellow, kSmDoorGreen, kSmDoorRed } SmDoorColor;
+// condition: a boss, the room's enemies...), found once in the rooms' PLM lists, and the blue ones, found in the
+// rooms' blocks (SmMap_ScanDoorsStep). One that was opened is blue from then on.
+typedef enum { kSmDoorGrey, kSmDoorYellow, kSmDoorGreen, kSmDoorRed, kSmDoorBlue } SmDoorColor;
 typedef enum { kSmDoorRight, kSmDoorLeft, kSmDoorBottom, kSmDoorTop } SmDoorSide;   // the side of the cell it is on
 typedef struct {
   const SmRoom *room;
@@ -108,8 +109,12 @@ typedef struct {
   uint16_t bit;         // its bit in opened_door_bit_array; 0x8000 set: the game does not remember it open
   uint8_t col, row, side, color;
 } SmDoor;
-enum { kSmMaxDoors = 256 };
-const SmDoor *SmMap_Doors(int *count);
+enum { kSmMaxDoors = 256, kSmMaxBlueDoors = 640 };
+const SmDoor *SmMap_Doors(int *count);       // the coloured ones
+const SmDoor *SmMap_BlueDoors(int *count);   // those found so far; `state` and `bit` are not used
+// Looks for blue doors in one more room: it decompresses the room's blocks, so one room a frame. True while there are
+// rooms left.
+bool SmMap_ScanDoorsStep(void);
 // Whether it is there now and still closed: its room would load in the door's state, and it was not opened.
 bool SmMap_DoorLocked(const SmDoor *d);
 

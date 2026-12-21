@@ -238,26 +238,31 @@ bool SmMap_HasMapStation(int area) {
 static uint8_t g_real[kMaxRooms][80];       // bit per screen (w * h <= 625): not all solid
 static uint8_t g_real_state[kMaxRooms];     // 0 not read yet, 1 read, 2 could not be read
 
+// The room's level data (its default state's), decompressed; NULL if it could not be found.
+static uint8_t *RoomLevel(const SmRoom *r) {
+  // The default room state (condition 0xE5E6) follows the other conditions of the
+  // header; its first field is the level data, compressed.
+  const uint8_t *h = RomPtr(0x8F0000 | r->header) + 11;
+  int k = 0;
+  while (k < 80 && Word(h + k) != 0xE5E6) k++;
+  if (k >= 80) return NULL;
+  // The level data comes out of the decompressor with no size limit: a room's layer 1, its BTS and
+  // its layer 2 (a custom background) go to WRAM bank $7F, 64 KB, so that is the buffer. A size
+  // worked out from the room's width and height (5 bytes a block) was too small for Norfair's ADAD
+  // and the Wrecked Ship's C98E (their data is 1.5 times that) and corrupted the heap: the console
+  // crashed in free() when the map was tapped in those areas. tools/map-test checks every room.
+  static uint8_t level_buf[kSmMapLevelBytes];
+  DecompressToMem(h[k + 2] | h[k + 3] << 8 | h[k + 4] << 16, level_buf);
+  return level_buf;
+}
+
 static bool ScreenIsReal(const SmRoom *r, int sx, int sy) {
   const int idx = (int)(r - g_rooms);
   if (g_real_state[idx] == 0) {
     g_real_state[idx] = 2;
-    // The default room state (condition 0xE5E6) follows the other conditions of the
-    // header; its first field is the level data, compressed.
-    const uint8_t *h = RomPtr(0x8F0000 | r->header) + 11;
-    int k = 0;
-    while (k < 80 && Word(h + k) != 0xE5E6) k++;
     const int blocks = r->w * r->h * 256;
-    // The level data comes out of the decompressor with no size limit: a room's layer 1, its BTS and
-    // its layer 2 (a custom background) go to WRAM bank $7F, 64 KB, so that is the buffer. A size
-    // worked out from the room's width and height (5 bytes a block) was too small for Norfair's ADAD
-    // and the Wrecked Ship's C98E (their data is 1.5 times that) and corrupted the heap: the console
-    // crashed in free() when the map was tapped in those areas. tools/map-test checks every room.
-    static uint8_t level_buf[kSmMapLevelBytes];
-    uint8_t *d = k < 80 ? level_buf : NULL;
+    const uint8_t *d = RoomLevel(r);
     if (d) {
-      const uint32_t src = h[k + 2] | h[k + 3] << 8 | h[k + 4] << 16;
-      DecompressToMem(src, d);
       // Layer 1: a size word, then one word a block (type in the top nibble, 8 = solid).
       const int bw = r->w * 16;
       for (int s = 0; s < r->w * r->h; s++) {
@@ -469,6 +474,33 @@ const SmDoor *SmMap_Doors(int *count) {
   }
   if (count) *count = g_door_count;
   return g_doors;
+}
+
+// A blue door is a shootable block (type 0xC) with BTS 0x40-0x43, in the order of SmDoorSide, at the start of its four.
+static SmDoor g_blue_doors[kSmMaxBlueDoors];
+static int g_blue_count, g_blue_room;   // found, the next room to look at
+
+bool SmMap_ScanDoorsStep(void) {
+  SmMap_Init();
+  if (g_blue_room >= g_room_count) return false;
+  const SmRoom *r = &g_rooms[g_blue_room++];
+  const uint8_t *d = RoomLevel(r);
+  const int blocks = r->w * r->h * 256, bw = r->w * 16;
+  // A size word, a word a block, a BTS byte a block.
+  if (!d || Word(d) < blocks * 2 || 2 + Word(d) + blocks > kSmMapLevelBytes) return true;
+  const uint8_t *bts = d + 2 + Word(d);
+  for (int b = 0; b < blocks && g_blue_count < kSmMaxBlueDoors; b++) {
+    if (d[2 + 2 * b + 1] >> 4 != 0xC || (bts[b] & 0xFC) != 0x40) continue;
+    const int col = r->x + b % bw / 16, row = r->y + 1 + b / bw / 16;
+    if (col >= kSmMapCols || row >= kSmMapRows) continue;
+    g_blue_doors[g_blue_count++] = (SmDoor){ r, 0, 0, (uint8_t)col, (uint8_t)row, bts[b] & 3, kSmDoorBlue };
+  }
+  return true;
+}
+
+const SmDoor *SmMap_BlueDoors(int *count) {
+  if (count) *count = g_blue_count;
+  return g_blue_doors;
 }
 
 bool SmMap_DoorLocked(const SmDoor *d) {

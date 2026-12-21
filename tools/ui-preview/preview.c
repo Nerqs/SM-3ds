@@ -158,6 +158,7 @@ int main(int argc, char **argv) {
     if (i % 2 == 0) States_WriteShot(i, shot);
   }
   BottomUi_Init(&rom);
+  while (SmMap_ScanDoorsStep()) {}   // the console looks at a room a frame
 
   TapTab(kMap);
   Shot("map");

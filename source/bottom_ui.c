@@ -381,19 +381,18 @@ static Rect ItemsRect(void) { return (Rect){ 16, 198, 64, 12 }; }   // on the fr
 static int MapPxX(int col) { return MAP_X0 + col * MAP_CELL - g_scroll_x; }
 static int MapPxY(int row) { return MAP_Y0 + row * MAP_CELL - g_scroll_y; }
 
-// The range of the scroll on one axis: what is drawn and two cells around it (the names beside the arrows).
-static void MapScrollRange(int first, int last, int view, int *lo, int *hi) {
-  *lo = (first - 2) * MAP_CELL;
-  *hi = (last + 3) * MAP_CELL - view;
-  if (*lo > *hi) *lo = *hi = (*lo + *hi) / 2;   // it all fits: centred
+// Keeps the scroll of one axis in range. `tight`: no further than two cells past what is drawn (the names beside the
+// arrows), and centred if it all fits, for a view nobody moved. Else, dragged, until only three cells are left in view.
+static int MapClampAxis(int v, int first, int last, int view, bool tight) {
+  int lo = (first - 2) * MAP_CELL, hi = (last + 3) * MAP_CELL - view;
+  if (!tight) lo = (first + 3) * MAP_CELL - view, hi = (last - 2) * MAP_CELL;
+  if (lo > hi) lo = hi = (lo + hi) / 2;
+  return v < lo ? lo : v > hi ? hi : v;
 }
 
 static void MapClampScroll(void) {
-  int lo, hi;
-  MapScrollRange(g_map_shown.c0, g_map_shown.c1, MAP_W, &lo, &hi);
-  g_scroll_x = g_scroll_x < lo ? lo : g_scroll_x > hi ? hi : g_scroll_x;
-  MapScrollRange(g_map_shown.r0, g_map_shown.r1, MAP_H, &lo, &hi);
-  g_scroll_y = g_scroll_y < lo ? lo : g_scroll_y > hi ? hi : g_scroll_y;
+  g_scroll_x = MapClampAxis(g_scroll_x, g_map_shown.c0, g_map_shown.c1, MAP_W, g_map_centre);
+  g_scroll_y = MapClampAxis(g_scroll_y, g_map_shown.r0, g_map_shown.r1, MAP_H, g_map_centre);
 }
 
 // Whether there is more map that way (0 left, 1 right, 2 up, 3 down): the pause screen's arrows.
@@ -415,7 +414,7 @@ static Rect MapArrowRect(int dir) {
   }
 }
 
-// Scrolls so that cell (col, row) is in the middle of the canvas.
+// Scrolls so that cell (col, row) is in the middle of the canvas, or as near as the map's edges allow.
 static void MapCentreOn(int col, int row) {
   g_scroll_x = col * MAP_CELL + MAP_CELL / 2 - MAP_W / 2;
   g_scroll_y = row * MAP_CELL + MAP_CELL / 2 - MAP_H / 2;
@@ -488,8 +487,8 @@ static void MapTouch(int x, int y) {
     if (!MapMore(dir) || !UiIn(MapArrowRect(dir), x, y)) continue;
     if (dir < 2) g_scroll_x += dir & 1 ? MAP_W / 3 : -MAP_W / 3;
     else g_scroll_y += dir & 1 ? MAP_H / 3 : -MAP_H / 3;
-    MapClampScroll();
     g_map_centre = false;
+    MapClampScroll();
     return;
   }
   // On the canvas: a tap, a double tap or a drag. Which one it was is only known when the stylus lifts or moves
@@ -506,12 +505,12 @@ static bool MapTouchMove(int x, int y) {
     return false;   // still a tap: keep last_* where it landed
   g_map_touch.dragging = true;
   const int sx = g_scroll_x, sy = g_scroll_y;
+  g_map_centre = false;
   g_scroll_x += g_map_touch.last_x - x;
   g_scroll_y += g_map_touch.last_y - y;
   MapClampScroll();
   g_map_touch.last_x = x;
   g_map_touch.last_y = y;
-  if (g_scroll_x != sx || g_scroll_y != sy) g_map_centre = false;
   return g_scroll_x != sx || g_scroll_y != sy;
 }
 
@@ -533,8 +532,8 @@ static void MapTouchUp(void) {
     g_map_zoom = (g_map_zoom + 1) % MAP_ZOOMS;
     g_scroll_x = mx * MAP_CELL / old_cell - MAP_W / 2;
     g_scroll_y = my * MAP_CELL / old_cell - MAP_H / 2;
-    MapClampScroll();
     g_map_centre = on_samus;
+    MapClampScroll();
     return;
   }
   last_ms = now, last_x = x, last_y = y;
@@ -812,33 +811,58 @@ static void DrawMapGrid(Surface s) {
   }
 }
 
-// The closed doors that need something, in their colour, on the wall they are on. Only in the cells the player has been
-// to; with SPOILERS, in every cell the map shows.
-static void DrawDoors(Surface s, int area, bool station) {
-  static const uint32_t kCol[] = { RGB(184, 184, 184), RGB(255, 208, 0), RGB(56, 255, 80), RGB(255, 48, 48) };   // by SmDoorColor
-  const int cell = MAP_CELL, t = cell / 4, len = cell / 2, off = (cell - len) / 2;
-  int n;
-  const SmDoor *doors = SmMap_Doors(&n);
-  for (int i = 0; i < n; i++) {
-    const SmDoor *d = &doors[i];
-    if (d->room->area != area) continue;
-    bool exists = false, explored = false;
-    SmMap_Cell(area, d->col, d->row, &exists, &explored);
-    if (!exists || (!explored && !(g_show_spoilers && station)) || !SmMap_DoorLocked(d)) continue;
-    const int x = MapPxX(d->col), y = MapPxY(d->row);
-    // A dark edge first: red on Norfair's pink would not show.
-    const uint32_t dark = RGB(0, 0, 0);
-    const bool wall = d->side == kSmDoorRight || d->side == kSmDoorLeft;
-    const int e = cell / 8;
-    if (wall) UiFillRect(s, d->side == kSmDoorRight ? x + cell - t - e : x, y + off - e, t + e, len + 2 * e, dark);
-    else UiFillRect(s, x + off - e, d->side == kSmDoorBottom ? y + cell - t - e : y, len + 2 * e, t + e, dark);
-    switch (d->side) {
-    case kSmDoorRight:  UiFillRect(s, x + cell - t, y + off, t, len, kCol[d->color]); break;
-    case kSmDoorLeft:   UiFillRect(s, x, y + off, t, len, kCol[d->color]); break;
-    case kSmDoorBottom: UiFillRect(s, x + off, y + cell - t, len, t, kCol[d->color]); break;
-    default:            UiFillRect(s, x + off, y, len, t, kCol[d->color]); break;
-    }
+// A door on the wall it is on, in its colour, over a dark edge (red on Norfair's pink would not show). A blue one, which
+// any shot opens, is thinner and has no edge.
+static void DrawDoor(Surface s, const SmDoor *d, SmDoorColor color) {
+  static const uint32_t kCol[] = {   // by SmDoorColor
+    RGB(184, 184, 184), RGB(255, 208, 0), RGB(56, 255, 80), RGB(255, 48, 48), RGB(72, 144, 255),
+  };
+  const bool blue = color == kSmDoorBlue;
+  const int cell = MAP_CELL, t = blue ? cell / 8 : cell / 4, len = cell / 2, off = (cell - len) / 2, e = blue ? 0 : cell / 8;
+  const int x = MapPxX(d->col), y = MapPxY(d->row);
+  Rect r;
+  switch (d->side) {
+  case kSmDoorRight:  r = (Rect){ x + cell - t, y + off, t, len }; break;
+  case kSmDoorLeft:   r = (Rect){ x, y + off, t, len }; break;
+  case kSmDoorBottom: r = (Rect){ x + off, y + cell - t, len, t }; break;
+  default:            r = (Rect){ x + off, y, len, t }; break;
   }
+  if (r.w < r.h) UiFillRect(s, d->side == kSmDoorRight ? r.x - e : r.x, r.y - e, r.w + e, r.h + 2 * e, RGB(0, 0, 0));
+  else UiFillRect(s, r.x - e, d->side == kSmDoorBottom ? r.y - e : r.y, r.w + 2 * e, r.h + e, RGB(0, 0, 0));
+  UiFillRect(s, r.x, r.y, r.w, r.h, kCol[color]);
+}
+
+static bool DoorShown(const SmDoor *d, int area, bool station) {
+  if (d->room->area != area) return false;
+  bool exists = false, explored = false;
+  SmMap_Cell(area, d->col, d->row, &exists, &explored);
+  return exists && (explored || (g_show_spoilers && station));
+}
+
+// Whether the other side of the wall has a shown door that is locked: its colour says it all.
+static bool LockedAcross(const SmDoor *d, int area, bool station) {
+  static const int8_t kDx[4] = { 1, -1, 0, 0 }, kDy[4] = { 0, 0, 1, -1 };   // by SmDoorSide
+  int n;
+  const SmDoor *o = SmMap_Doors(&n);
+  for (int i = 0; i < n; i++, o++)
+    if (o->col == d->col + kDx[d->side] && o->row == d->row + kDy[d->side] && o->side == (d->side ^ 1) &&
+        DoorShown(o, area, station) && SmMap_DoorLocked(o)) return true;
+  return false;
+}
+
+// The doors: the blue ones, then over them those that need something to open, in their colour (blue once opened). Only
+// in the cells the player has been to; with SPOILERS, in every cell the map shows.
+static void DrawDoors(Surface s, int area, bool station) {
+  int n;
+  const SmDoor *doors = SmMap_BlueDoors(&n);
+  for (int i = 0; i < n; i++)
+    if (DoorShown(&doors[i], area, station) && !LockedAcross(&doors[i], area, station)) DrawDoor(s, &doors[i], kSmDoorBlue);
+  doors = SmMap_Doors(&n);
+  for (int pass = 0; pass < 2; pass++)   // the same door may be there in more than one state of its room
+    for (int i = 0; i < n; i++) {
+      if (!DoorShown(&doors[i], area, station) || SmMap_DoorLocked(&doors[i]) != (pass == 1)) continue;
+      DrawDoor(s, &doors[i], pass ? (SmDoorColor)doors[i].color : kSmDoorBlue);
+    }
 }
 
 // Samus's mark: the pause screen's own, a square that opens into its corners, every 15 frames. The pixels under it are
@@ -4044,6 +4068,8 @@ bool BottomUi_Frame(const UiPerf *p) {
     if (game_state != 0x08 && memcmp(&o, &g_saved_options, sizeof(o)) != 0) SaveConfig();
   }
   g_ui_frames = p->frames;
+  static bool doors_found;
+  if (!doors_found && !SmMap_ScanDoorsStep()) doors_found = true, g_dirty = 2;
   {   // entering another room brings the map back to Samus
     static uint16_t seen_room;
     if (Cheats_InGameplay() && room_ptr != seen_room) {
