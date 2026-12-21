@@ -317,13 +317,23 @@ const SmRoom *SmMap_CurrentRoom(void) {
 }
 
 bool SmMap_SamusCell(int *area, int *col, int *row) {
-  if (game_state < 0x08 || game_state > 0x12) return false;
+  // Through a door the game has the new room before it moves Samus into it, which put her a cell off for a moment:
+  // the cell she had stays until gameplay is back.
+  static struct { bool valid; int area, col, row; } last;
+  if (game_state < 0x08 || game_state > 0x12) return last.valid = false;
+  int c, rr;
   const SmRoom *r = SmMap_CurrentRoom();
-  if (!r) return false;
-  int c = r->x + (samus_x_pos >> 8), rr = r->y + 1 + (samus_y_pos >> 8);
-  if (c >= r->x + r->w) c = r->x + r->w - 1;
-  if (rr >= r->y + 1 + r->h) rr = r->y + r->h;
-  if (area) *area = area_index;
+  if (game_state != 0x08) {
+    if (!last.valid) return false;
+    c = last.col, rr = last.row;
+  } else {
+    if (!r) return last.valid = false;
+    c = r->x + (samus_x_pos >> 8), rr = r->y + 1 + (samus_y_pos >> 8);
+    if (c >= r->x + r->w) c = r->x + r->w - 1;
+    if (rr >= r->y + 1 + r->h) rr = r->y + r->h;
+    last.valid = true, last.area = area_index, last.col = c, last.row = rr;
+  }
+  if (area) *area = last.area;
   if (col) *col = c;
   if (row) *row = rr;
   return true;

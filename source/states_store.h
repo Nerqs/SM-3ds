@@ -5,6 +5,7 @@
 // the ones the first versions had.
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum { kStateShotW = 200, kStateShotH = 120, kStateMarks = 8 };
@@ -39,3 +40,12 @@ void States_Delete(int id);
 // Shrinks a 400x240 column-major 0xRRGGBBAA image (the framebuffer's layout) to the screenshot's
 // size and format, averaging 2x2 pixels.
 void States_MakeShot(const uint32_t *top_400x240, uint16_t *rgb565);
+
+// A state written in the background (`data`, malloc'ed, `size` bytes, freed once written) to the state `id`: the
+// old file is replaced only once the new one is whole. One at a time: a second one waits for the first.
+bool States_WriteAsync(int id, uint8_t *data, size_t size);
+// Waits for that write (before a load, a delete, the exit).
+void States_WaitWrites(void);
+bool States_WriteBusy(void);
+// The id of a state whose background write failed since the last call, or -1.
+int States_TakeFailed(void);

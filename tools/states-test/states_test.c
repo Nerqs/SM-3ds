@@ -64,6 +64,25 @@ int main(int argc, char **argv) {
   CHECK(Exists("saves/save0.sav"));
   CHECK(States_Scan(list, 8) == 3);
 
+  // A state written with States_WriteAsync (here at once: the thread is the console's): the bytes in place, no .tmp left,
+  // and over an old state the new bytes replace the old ones.
+  {
+    uint8_t *a = malloc(1000), *b2 = malloc(500);
+    for (int i = 0; i < 1000; i++) a[i] = (uint8_t)i;
+    for (int i = 0; i < 500; i++) b2[i] = (uint8_t)(255 - i);
+    CHECK(States_WriteAsync(0, a, 1000));
+    States_WaitWrites();
+    CHECK(States_TakeFailed() == -1 && !Exists("saves/save0.sav.tmp"));
+    CHECK(States_WriteAsync(0, b2, 500));
+    States_WaitWrites();
+    FILE *f = fopen("saves/save0.sav", "rb");
+    uint8_t got[600];
+    const size_t n = f ? fread(got, 1, sizeof(got), f) : 0;
+    if (f) fclose(f);
+    CHECK(n == 500 && got[0] == 255 && got[499] == (uint8_t)(255 - 499) && !Exists("saves/save0.sav.tmp"));
+    CHECK(States_Scan(list, 8) == 3);
+  }
+
   if (!g_fail) printf("states_test: OK\n");
   return g_fail != 0;
 }

@@ -364,6 +364,9 @@ bool RtlRunFrame(int inputs);
 void RtlReadSram();
 void RtlWriteSram();
 bool RtlSaveSnapshot(const char *filename, bool saving_with_bug);
+// 3DS port: the same state as RtlSaveSnapshot writes, into `out` (a ByteArray from util.h), for a file written elsewhere.
+struct ByteArray;
+bool RtlSaveSnapshotToMemory(struct ByteArray *out);
 void RtlUpdateSnesPatchForBugfix();
 extern uint16 currently_installed_bug_fix_counter;
 

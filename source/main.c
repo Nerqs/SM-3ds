@@ -987,14 +987,21 @@ int main(int argc, char** argv) {
       RetroAch_GameReset();
     }
     if (g_ui.req_save_state) {
-      BottomUi_Busy();
+      // The state is copied here, in a frame; the SD card gets it from another thread while the game goes on
+      // (States_WriteAsync), so saving over an old state no longer stops the game.
       GameTextScreens_PutBack();
       char state_file[48];
       snprintf(state_file, sizeof(state_file), "saves/save%d.sav", g_ui.save_slot);
 #if DEBUG_TOOLS
       const u64 ts0 = svcGetSystemTick();
 #endif
-      const bool ok = RtlSaveLoadFile(kSaveLoad_Save, state_file, g_ui.save_slot);
+      ByteArray state = { 0 };
+      bool ok = RtlSaveSnapshotToMemory(&state);
+      if (ok) {
+        ok = States_WriteAsync(g_ui.save_slot, state.data, state.size);   // it frees the bytes
+      } else {
+        ByteArray_Destroy(&state);
+      }
 #if DEBUG_TOOLS
       const u64 ts1 = svcGetSystemTick();
 #endif
@@ -1008,8 +1015,13 @@ int main(int argc, char** argv) {
       DebugLink_StateDone(ok);
 #endif
     }
+    {   // a state written in the background that could not be
+      const int failed = States_TakeFailed();
+      if (failed >= 0) BottomUi_StateSaved(failed, false, NULL);
+    }
     if (g_ui.req_load_state) {
       BottomUi_Busy();
+      States_WaitWrites();   // the state may be the one being written
       char state_file[48];
       snprintf(state_file, sizeof(state_file), "saves/save%d.sav", g_ui.save_slot);
 #if DEBUG_TOOLS
@@ -1373,6 +1385,7 @@ int main(int argc, char** argv) {
   // Cleanup. Each step is noted in debug/sm-exit.txt first: closing from the HOME menu
   // has been seen to hang on "Closing software", and the file shows the step it hung in.
   ExitStep("loop left");
+  States_WaitWrites();
   SramWriter_Flush();
   ExitStep("save file written");
   if (FtpServer_Running()) FtpServer_Stop();

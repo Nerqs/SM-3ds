@@ -876,9 +876,13 @@ static bool ScreenUniform(int sx, int sy) {
 // scroll is not red (scrolls[], 0 = red) or it is real room. Red screens are often rooms
 // the camera may not enter yet (a shaft's side, 92FD) and showing them is the point;
 // masking every red screen made those appear only once the game turned them blue.
+// Rooms whose red screens are another place behind a wall, never seen from here in the original: the Red Brinstar
+// elevator's room (A322) has the blue part of its right column beside the shaft (owner's console state, 2026-12-21).
+static bool RedHidden(void) { return room_ptr == 0xA322; }
+
 static bool ScreenShown(int sx, int sy) {
   if (sx < 0 || sy < 0 || sx >= room_width_in_scrolls || sy >= room_height_in_scrolls) return false;
-  return scrolls[sy * room_width_in_scrolls + sx] != 0 || !ScreenUniform(sx, sy);
+  return scrolls[sy * room_width_in_scrolls + sx] != 0 || (!RedHidden() && !ScreenUniform(sx, sy));
 }
 
 // A mode 7 room's lines below the HUD that are mode 1 (Ceres Ridley's getaway: the floor

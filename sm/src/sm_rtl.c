@@ -293,6 +293,29 @@ bool StateRecorder_Load(StateRecorder *sr, FILE *f, bool replay_mode) {
   return true;
 }
 
+// The bytes StateRecorder_Save writes, appended to `out` (3DS port: the file is written by another thread).
+static void StateRecorder_SaveToArray(StateRecorder *sr, ByteArray *out) {
+  uint32 hdr[16] = { 0 };
+  ByteArray arr = { 0 };
+  SaveSnesState(&saveFunc, &arr);
+  hdr[0] = 2;
+  hdr[1] = sr->total_frames;
+  hdr[2] = (uint32)sr->log.size;
+  hdr[3] = sr->last_inputs;
+  hdr[4] = sr->frames_since_last;
+  hdr[5] = (uint32)sr->base_snapshot.size;
+  hdr[6] = (uint32)arr.size;
+  if (sr->replay_mode) {
+    hdr[7] = sr->replay_pos_last_complete;
+    hdr[8] = sr->replay_frame_counter;
+  }
+  ByteArray_AppendData(out, (const uint8 *)hdr, sizeof(hdr));
+  ByteArray_AppendData(out, sr->log.data, sr->log.size);
+  ByteArray_AppendData(out, sr->base_snapshot.data, sr->base_snapshot.size);
+  ByteArray_AppendData(out, arr.data, arr.size);
+  ByteArray_Destroy(&arr);
+}
+
 void StateRecorder_Save(StateRecorder *sr, FILE *f, bool saving_with_bug) {
   uint32 hdr[16] = { 0 };
   ByteArray arr = { 0 };
@@ -470,6 +493,14 @@ bool RtlRunFrame(int inputs) {
 
   RtlPushApuState();
   return is_replay;
+}
+
+bool RtlSaveSnapshotToMemory(ByteArray *out) {
+  RtlApuLock();
+  RtlSaveMusicStateToRam_Locked();
+  StateRecorder_SaveToArray(&state_recorder, out);
+  RtlApuUnlock();
+  return out->size != 0;
 }
 
 bool RtlSaveSnapshot(const char *filename, bool saving_with_bug) {

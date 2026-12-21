@@ -62,6 +62,17 @@ bool States_WriteInfo(const StateInfo *si) {
   return true;
 }
 
+// ---- Writing a state in the background --------------------------------------------------
+// The SD card takes a second or more for a state's ~270 KB, longer when an old file is replaced. The game goes on:
+// the bytes are already copied, another thread writes them to a .tmp file and only then puts it in place of the old
+// one, so a state is never half written (a crash, a full card: the old file stays).
+#if defined(__3DS__)
+#include <3ds.h>
+static Thread g_writer;
+#endif
+static struct { uint8_t *data; size_t size; int id; volatile bool done, ok; } g_write;
+static int g_failed = -1;
+
 static int CmpNewest(const void *a, const void *b) {
   const StateInfo *x = a, *y = b;
   if (x->saved_at != y->saved_at) return x->saved_at < y->saved_at ? 1 : -1;   // no date (an old state) sorts last
@@ -72,16 +83,22 @@ int States_Scan(StateInfo *out, int max) {
   DIR *d = opendir("saves");
   if (!d) return 0;
   int n = 0, total = 0;
+  bool writing_seen = false;   // a new state still being written has only its .sav.tmp
   struct dirent *e;
   while ((e = readdir(d))) {
     int id;
     char tail[8];
     // saveN.sav only: the other files of a state are looked up by id.
     if (sscanf(e->d_name, "save%d.%7s", &id, tail) != 2 || strcmp(tail, "sav") || id < 0 || id > ID_MAX) continue;
+    if (g_write.data && id == g_write.id) writing_seen = true;
     total++;
     if (n < max) States_ReadInfo(id, &out[n++]);
   }
   closedir(d);
+  if (g_write.data && !g_write.done && !writing_seen) {
+    total++;
+    if (n < max) States_ReadInfo(g_write.id, &out[n++]);
+  }
   qsort(out, n, sizeof(out[0]), CmpNewest);
   return total;
 }
@@ -126,6 +143,7 @@ bool States_ReadShot(int id, uint16_t *rgb565) {
 }
 
 void States_Delete(int id) {
+  States_WaitWrites();
   static const char *const kExt[] = { "sav", "txt", "rap", "img" };
   char path[48];
   for (int i = 0; i < 4; i++) {
@@ -149,4 +167,66 @@ void States_MakeShot(const uint32_t *top, uint16_t *out) {
       out[y * kStateShotW + x] = (uint16_t)((r / 4 >> 3) << 11 | (g / 4 >> 2) << 5 | (b / 4 >> 3));
     }
   }
+}
+
+
+static void WriteNow(void) {
+  char path[48], tmp[56];
+  Path(path, sizeof(path), g_write.id, "sav");
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  FILE *f = fopen(tmp, "wb");
+  bool ok = f && fwrite(g_write.data, 1, g_write.size, f) == g_write.size;
+  if (f && fclose(f) != 0) ok = false;
+  if (ok) {
+    remove(path);
+    ok = rename(tmp, path) == 0;
+  } else {
+    remove(tmp);
+  }
+  g_write.ok = ok;
+  g_write.done = true;
+}
+
+#if defined(__3DS__)
+static void WriterMain(void *arg) {
+  (void)arg;
+  WriteNow();
+}
+#endif
+
+void States_WaitWrites(void) {
+  if (!g_write.data) return;
+#if defined(__3DS__)
+  if (g_writer) {
+    threadJoin(g_writer, U64_MAX);
+    threadFree(g_writer);
+    g_writer = NULL;
+  }
+#endif
+  if (!g_write.ok) g_failed = g_write.id;
+  free(g_write.data);
+  g_write.data = NULL;
+}
+
+bool States_WriteBusy(void) { return g_write.data && !g_write.done; }
+
+int States_TakeFailed(void) {
+  if (g_write.data && g_write.done) States_WaitWrites();
+  const int id = g_failed;
+  g_failed = -1;
+  return id;
+}
+
+bool States_WriteAsync(int id, uint8_t *data, size_t size) {
+  States_WaitWrites();
+  g_write.data = data, g_write.size = size, g_write.id = id, g_write.done = false, g_write.ok = false;
+#if defined(__3DS__)
+  // Below the game's thread, on the system core when it can be had: it mostly waits for the card.
+  s32 prio = 0x30;
+  svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+  g_writer = threadCreate(WriterMain, NULL, 16 * 1024, prio < 0x3E ? prio + 2 : 0x3F, -2, false);
+  if (g_writer) return true;
+#endif
+  WriteNow();
+  return g_write.ok;
 }
