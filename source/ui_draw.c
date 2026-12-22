@@ -6,13 +6,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __3DS__
+#include <citro3d.h>   // C3D_FrameCounter (the host preview's fake 3ds.h has its own)
+#endif
 
-// GSP's VBlank0 event counts the top screen's vblanks (on GSP's event thread): a present that follows a swap only
-// waits when no vblank came since, instead of whenever the swap is under a refresh old (in the GPU path the frame
-// loop runs one swap per refresh, so that guess waited up to 16 ms on half the bottom screen's presents).
+// The top screen's vblanks, so that a present after a swap only waits when no vblank came since. GSP keeps one
+// callback per event: ours counts until the GPU renderer starts and citro3d takes VBlank0 over, then citro3d's own
+// count (C3D_FrameCounter) moves instead (the log of v1.1.2-previa4: 100 in the first 5 s, then 0 from ours). Where
+// neither moves, the "under one refresh" time guess below stands in.
 static volatile u32 g_vblanks;
 static u32 g_vblanks_at_swap;
 static void VBlankEvent(void *unused) { (void)unused; g_vblanks++; }
+static u32 VBlanks(void) { return g_vblanks + C3D_FrameCounter(0); }
 
 bool UiDraw_Init(void) {   // the font is compiled in (ui_font.c)
   gspSetEventCallback(GSPGPU_EVENT_VBlank0, VBlankEvent, NULL, false);
@@ -25,7 +30,7 @@ bool UiDraw_Init(void) {   // the font is compiled in (ui_font.c)
 // skipped frame that redraws the UI.
 static u64 g_swap_tick;   // 0 = the last swap has been shown
 
-void UiDraw_Swapped(void) { g_swap_tick = svcGetSystemTick(), g_vblanks_at_swap = g_vblanks; }
+void UiDraw_Swapped(void) { g_swap_tick = svcGetSystemTick(), g_vblanks_at_swap = VBlanks(); }
 
 void UiDraw_VBlankSeen(void) { g_swap_tick = 0; }
 
@@ -33,7 +38,7 @@ static u64 g_wait_ticks;   // spent blocked in UiDraw_WaitSwapShown since the la
 
 void UiDraw_WaitSwapShown(void) {
   if (!g_swap_tick) return;
-  if (g_vblanks != g_vblanks_at_swap) {   // the swap has been shown
+  if (VBlanks() != g_vblanks_at_swap) {   // the swap has been shown
     g_swap_tick = 0;
     return;
   }
@@ -48,14 +53,14 @@ void UiDraw_WaitSwapShown(void) {
 
 bool UiDraw_SwapPending(void) {
   if (!g_swap_tick) return false;
-  if (g_vblanks != g_vblanks_at_swap || svcGetSystemTick() - g_swap_tick >= SYSCLOCK_ARM11 / 59) {
+  if (VBlanks() != g_vblanks_at_swap || svcGetSystemTick() - g_swap_tick >= SYSCLOCK_ARM11 / 59) {
     g_swap_tick = 0;
     return false;
   }
   return true;
 }
 
-u32 UiDraw_VBlankCount(void) { return g_vblanks; }
+u32 UiDraw_VBlankCount(void) { return VBlanks(); }
 
 float UiDraw_TakeWaitMs(void) {
   const float ms = (float)((double)g_wait_ticks * 1000.0 / SYSCLOCK_ARM11);

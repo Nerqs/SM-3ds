@@ -5213,22 +5213,34 @@ static uint32_t LiveKey(void) {
 
 // What the map page shows around its view: the area (its name, the item count) and what is known of it. When only
 // Samus's square or room changed, the view alone is redrawn and presented (MapViewRedraw), not the whole screen.
+// Whether the last whole redraw (DrawBottom, which fills both buffers) drew the plain map page, and with what around
+// the view: a view redraw only replaces the view inside such a page. The title's face, a window, a menu or another
+// layout on screen (the title to a game, a load, a reset, closing a window...) make the next change a whole redraw.
+static bool g_map_page_drawn;
 static uint32_t g_map_page_key_drawn;
 static uint32_t MapPageKey(void) {
   const int area = ShownMapArea();
   int all[kSmPickupKinds], got[kSmPickupKinds], sum = 0;
   SmMap_PickupCounts(area, all, got);
   for (int k = 0; k < kSmPickupKinds; k++) sum = sum * 31 + got[k];
-  return (uint32_t)area * 2654435761u ^ SmMap_AreaKey(area) ^ (uint32_t)sum * 40503u ^ (uint32_t)g_map_zoom << 28 ^
-         (uint32_t)g_show_spoilers << 27 ^ (uint32_t)MAP_X1 << 16;
+  uint32_t h = (uint32_t)area * 2654435761u ^ SmMap_AreaKey(area) ^ (uint32_t)sum * 40503u;
+#define MIX(v) (h = (h ^ (uint32_t)(v)) * 16777619u)
+  MIX(g_map_zoom), MIX(g_show_spoilers), MIX(MAP_X1), MIX(MAP_Y0), MIX(g_ui.hud_side), MIX(g_ui_lang), MIX(g_modal);
+  MIX(TitlePage()), MIX(GamePage()), MIX(g_start_paused), MIX(game_state >= 0x08 && game_state <= 0x12);
+#undef MIX
+  return h;
+}
+
+static bool MapPageShown(void) {   // what DrawBottom draws now is the plain map page
+  return g_tab == TAB_MAP && GamePage() && !TitlePage() && g_modal == MODAL_NONE && !g_start_paused;
 }
 
 static bool MapViewRedrawOk(void) {
 #if DEBUG_TOOLS
   if (g_sel_col >= 0) return false;   // the picked room's line sits in the canvas
 #endif
-  return g_tab == TAB_MAP && GamePage() && LiveOk() && !g_start_paused && !g_toast[0] && !g_map_fade.old &&
-         !g_map_fade.asked && !FtpServer_InstallOnly() && MapPageKey() == g_map_page_key_drawn;
+  return g_map_page_drawn && MapPageShown() && LiveOk() && !g_toast[0] && !g_map_fade.old && !g_map_fade.asked &&
+         !FtpServer_InstallOnly() && MapPageKey() == g_map_page_key_drawn;
 }
 
 // A view redraw, one step a frame (at 268 MHz the whole of it took ~10 ms on top of the game's frame): the steps paint
@@ -5451,7 +5463,8 @@ bool BottomUi_Frame(const UiPerf *p) {
   if (g_map_view.step) MapViewStep(p);
   if (g_dirty == 2) {
     DrawBottom(p), g_live_key = LiveOk() ? LiveKey() : 0;
-    if (g_tab == TAB_MAP && GamePage()) g_map_page_key_drawn = MapPageKey(), g_map_full_count++;
+    g_map_page_drawn = MapPageShown() && !g_toast[0];
+    if (g_map_page_drawn) g_map_page_key_drawn = MapPageKey(), g_map_full_count++;
   }
   if (LiveOk()) LiveUpdate(p);
   TabBlinkUpdate();

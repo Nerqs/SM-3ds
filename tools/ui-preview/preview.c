@@ -65,6 +65,25 @@ static void Shot(const char *what) {
   printf("%s: %s\n", name, what);
 }
 
+// The bottom screen after some frames of the incremental path (map view redraws, parts) against a whole redraw of
+// the same state: a view redraw over a page of another kind (the title's face, a window) leaves the rest of it there.
+static int g_incr_bad;
+static void CheckIncremental(const char *what) {
+  static uint32_t incr[320 * 240];
+  for (int i = 0; i < 8; i++) BottomUi_Frame(&perf);
+  memcpy(incr, UiDraw_Screen(GFX_BOTTOM).px, sizeof(incr));
+  BottomUi_StatesChanged();   // a whole redraw
+  BottomUi_Frame(&perf), BottomUi_Frame(&perf);
+  const bool same = !memcmp(incr, UiDraw_Screen(GFX_BOTTOM).px, sizeof(incr));
+  printf("incremental, %s: %s\n", what, same ? "same as a whole redraw" : "DIFFERENT FROM a whole redraw");
+  if (!same) {
+    char name[64];
+    snprintf(name, sizeof(name), "incr-bad-%02d.ppm", g_incr_bad++);
+    memcpy(UiDraw_Screen(GFX_BOTTOM).px, incr, sizeof(incr));
+    Dump(name);
+  }
+}
+
 static void Tap(int x, int y) {
   BottomUi_TouchDown(x, y);
   BottomUi_TouchUp();
@@ -560,6 +579,41 @@ int main(int argc, char **argv) {
     snprintf(what, sizeof(what), "achievements, detail window, %s", UiLang_Name(g_ui_lang));
     Shot(what);
     Tap(160, 220);
+  }
+  {   // the transitions into and out of the map page, each followed by Samus moving a square (a view redraw)
+    const uint16 state = game_state;
+    const uint16 x0 = samus_x_pos;
+#define MOVE() (samus_x_pos ^= 0x100)
+    UiLang_Set(0), game_state = 8, TapTab(kMap);
+    CheckIncremental("map, at rest");
+    MOVE(), CheckIncremental("map, Samus a square on");
+    game_state = 1, CheckIncremental("game to title (reset)");
+    game_state = state, MOVE(), CheckIncremental("title to game");
+    game_state = 1, CheckIncremental("title again");
+    game_state = 0x06, CheckIncremental("loading a game");
+    game_state = state, MOVE(), CheckIncremental("loaded, gameplay");
+    game_state = 0x13, MOVE(), CheckIncremental("death");
+    game_state = state, MOVE(), CheckIncremental("back from death");
+    BottomUi_SetStartPaused(true), MOVE(), CheckIncremental("START pause");
+    BottomUi_SetStartPaused(false), MOVE(), CheckIncremental("pause ended");
+    BottomUi_SetStartPaused(true), BottomUi_Pad(kUiPadSelect, kUiPadSelect), MOVE(), CheckIncremental("items window");
+    BottomUi_Pad(kUiPadB, kUiPadB), BottomUi_SetStartPaused(false), MOVE(), CheckIncremental("items window closed");
+    g_ui.hud_side = true, MOVE(), CheckIncremental("HUD to the side");
+    g_ui.hud_side = false, MOVE(), CheckIncremental("HUD back at the top");
+    UiLang_Set(1), MOVE(), CheckIncremental("another language");
+    UiLang_Set(0), MOVE(), CheckIncremental("English again");
+    BottomUi_Toast("TEST"), MOVE(), CheckIncremental("a toast");
+    g_now += 10000, MOVE(), CheckIncremental("the toast gone");
+    MOVE();   // a page change while the view's steps run
+    BottomUi_Frame(&perf), BottomUi_Frame(&perf);
+    TapTab(kStatus), CheckIncremental("SAMUS mid view redraw");
+    TapTab(kMap), MOVE(), CheckIncremental("back to the map");
+    BottomUi_MapStationUsed(), MOVE(), CheckIncremental("map station");
+    g_now += 10000, MOVE(), CheckIncremental("after the map station");
+#undef MOVE
+    samus_x_pos = x0, game_state = state;
+    BottomUi_StatesChanged();
+    printf("incremental checks: %d different\n", g_incr_bad);
   }
   // The intro's skip hint and choice (intro_skip.h) as the top screen shows them, over a grey picture:
   // promptNN.ppm, 400 x 240, in English and in every UI language.

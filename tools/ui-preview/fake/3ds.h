@@ -13,6 +13,7 @@ u64 osGetTime(void);
 u64 svcGetSystemTick(void);
 void gspWaitForVBlank(void);
 typedef void (*ThreadFunc)(void *);
+static inline u32 C3D_FrameCounter(int id) { (void)id; return 0; }
 typedef enum { GSPGPU_EVENT_VBlank0 = 2 } GSPGPU_Event;
 static inline void gspSetEventCallback(GSPGPU_Event id, ThreadFunc cb, void *data, bool one_shot) { (void)id; (void)cb; (void)data; (void)one_shot; }
 #define SYSCLOCK_ARM11 268111856
