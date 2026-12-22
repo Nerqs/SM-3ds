@@ -1535,7 +1535,8 @@ static void DrawHudItem(Surface s, int i, int x, int y) { DrawHudItemAs(s, i, x,
 
 // Every weapon's box as wide as the missile's (3x2 tiles, 36x24 at the bar's 1.5x). A square icon (2x2) keeps its
 // picture untouched in the middle; only its box grows: 4 columns (6 px) more on each side, inside the edge column,
-// coloured as the box's own border rows and its plain fill. Repeating the icon's own columns instead put a band through
+// coloured as the box's own top and bottom edge and its plain fill. Only the edge rows (0 and 15) are carried on: the
+// X-ray's drawing has a dark base along row 14, which carried on made a line under the whole box (owner, 2026-12-22). Repeating the icon's own columns instead put a band through
 // the grapple and the X-ray, whose drawing reaches them (owner, 2026-12-22).
 static void DrawHudItemWide(Surface s, int i, int x, int y) {
   if (kHudIcons[i].w == 3) {
@@ -1565,7 +1566,7 @@ static void DrawHudItemWide(Surface s, int i, int x, int y) {
   const uint16_t *pal = (const uint16_t *)RomPtr(0xB6F000 + (pal_entry >> 10 & 7) * 8);
   for (int oy = 0; oy < 24; oy++) {
     const int sy = oy * 16 / 24;
-    const bool border_row = sy < 2 || sy >= 14;
+    const bool border_row = sy == 0 || sy == 15;
     for (int ox = 0; ox < 36; ox++) {
       const int wx = ox * 24 / 36;   // in a 24-column box: edge, 4 grown, the icon's 14 inner columns, 4 grown, edge
       int c;
