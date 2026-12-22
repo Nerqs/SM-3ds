@@ -62,9 +62,8 @@ controls, RetroAchievements and translations. See [docs/README-upstream.md](docs
 
 ## Download
 
-No release has been published yet; the first will be **v1.1.0**. Until then, GitHub Actions builds every change.
-Open the [Actions tab](https://github.com/Nerqs/SM-3ds/actions), pick the latest successful run and download its
-artifact (GitHub asks you to sign in for this). It contains four files:
+Get the latest version from the [Releases page](https://github.com/Nerqs/SM-3ds/releases/latest). Each release has
+four files:
 
 - `SuperMetroid3DS-new.cia` and `SuperMetroid3DS-new.3dsx`: New 3DS / New 2DS XL.
 - `SuperMetroid3DS-old.cia` and `SuperMetroid3DS-old.3dsx`: Old 3DS / 3DS XL / 2DS.
@@ -109,16 +108,17 @@ Saves, save states and settings are kept in the same folder as the ROM.
 
 - **MENU -> CONTROLS:** the scheme, the buttons, AUTO BOMB JUMP and AUTO RUN.
 - **MENU -> PLAY:** the charge beam pulling in drops, HEAVY PHYSICS and REDUX.
-- **MENU -> SCREEN:** WIDE or ORIGINAL view, PIXEL PERFECT or SCALED, where the HUD goes (HUD), and HUD LAYOUT (weapons
-  on the right).
+- **MENU -> SCREEN:** WIDE or ORIGINAL view, PIXEL PERFECT (the default: SCALED stretches the picture unevenly) or
+  SCALED, where the HUD goes (HUD), and HUD LAYOUT (weapons on the right).
 - **MENU -> SOUND:** volume up to 400 %, with separate levels for music and effects.
 - **MENU -> GENERAL:** language, SPOILERS for the map and the items window, updates.
 - **MENU -> SAVE STATES:** as many save states as you like, each with a picture.
 
 ## Known limits
 
-- The **Old 3DS build has not been tried on an Old 3DS** yet. It has only run on a New 2DS XL with its fast mode off,
-  which is an approximation: memory and graphics are not the same. Reports from Old 3DS players are welcome.
+- The **Old 3DS build has not been tried on an Old 3DS** yet. On a New 2DS XL with its fast mode off (268 MHz) it runs
+  at about 60 fps, map page included, but that is only an approximation: memory and graphics are not the same.
+  Reports from Old 3DS players are welcome.
 - With WIDE, some rooms still show **black margins** where the game has nothing to draw.
 - The self-updater is off in local builds. The builds made by this repository's Actions follow its releases.
 - This is a fan project, **not affiliated with or endorsed by Nintendo**.
@@ -140,7 +140,7 @@ consoles' updater follows these releases. The last number of the version can be 
 3. In PowerShell, in the project folder:
 
    ```powershell
-   .\build-all.ps1 -Version v1.1.0
+   .\build-all.ps1 -Version v1.1.3
    ```
 
    The files go to `dist\`. Add `-Repo owner/name` to turn the updater on in a local build.

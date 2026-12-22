@@ -61,9 +61,8 @@ inglês).
 
 ## Baixar
 
-Ainda não há uma Release publicada; a primeira será a **v1.1.0**. Até lá, o GitHub Actions compila cada mudança.
-Abra a [aba Actions](https://github.com/Nerqs/SM-3ds/actions), escolha a última execução que deu certo e baixe o
-artefato (o GitHub pede login para isso). Ele traz quatro arquivos:
+Baixe a versão mais recente na [página de Releases](https://github.com/Nerqs/SM-3ds/releases/latest). Cada Release
+traz quatro arquivos:
 
 - `SuperMetroid3DS-new.cia` e `SuperMetroid3DS-new.3dsx`: New 3DS / New 2DS XL.
 - `SuperMetroid3DS-old.cia` e `SuperMetroid3DS-old.3dsx`: Old 3DS / 3DS XL / 2DS.
@@ -107,7 +106,7 @@ Saves, estados salvos e configurações ficam na mesma pasta da ROM.
 
 - **MENU -> CONTROLES:** o esquema, os botões, SALTO DE BOMBA AUTO e CORRIDA AUTOMÁTICA.
 - **MENU -> JOGO:** A CARGA ATRAI ITENS, FÍSICA PESADA e REDUX.
-- **MENU -> TELA:** VISTA ampliada ou original, IMAGEM pixel perfect ou escalada, onde fica o HUD e POSIÇÃO DO HUD
+- **MENU -> TELA:** VISTA ampliada ou original, IMAGEM pixel perfect (o padrão: a escalada estica a imagem de forma desigual) ou escalada, onde fica o HUD e POSIÇÃO DO HUD
   (armas à direita).
 - **MENU -> SOM:** volume até 400 %, com níveis separados para música e efeitos.
 - **MENU -> GERAL:** idioma, SPOILERS para o mapa e a janela de itens, e atualizações.
@@ -115,8 +114,9 @@ Saves, estados salvos e configurações ficam na mesma pasta da ROM.
 
 ## Limites conhecidos
 
-- A **versão Old 3DS ainda não foi testada num Old 3DS**. Ela só rodou num New 2DS XL com o modo rápido desligado, o
-  que é uma aproximação: memória e gráficos não são iguais. Relatos de quem tem um Old 3DS são bem-vindos.
+- A **versão Old 3DS ainda não foi testada num Old 3DS**. Num New 2DS XL com o modo rápido desligado (268 MHz) ela
+  roda a uns 60 quadros por segundo, inclusive na página do mapa, mas isso é só uma aproximação: memória e gráficos
+  não são iguais. Relatos de quem tem um Old 3DS são bem-vindos.
 - Com a vista ampliada, algumas salas ainda mostram **margens pretas** onde o jogo não tem o que desenhar.
 - A atualização automática fica desligada em builds locais. Os builds feitos pelo Actions deste repositório seguem as
   Releases dele.
@@ -139,7 +139,7 @@ atualizador dos consoles segue essas Releases. O último número da versão pode
 3. No PowerShell, na pasta do projeto:
 
    ```powershell
-   .\build-all.ps1 -Version v1.1.0
+   .\build-all.ps1 -Version v1.1.3
    ```
 
    Os arquivos saem em `dist\`. Acrescente `-Repo usuario/repositorio` para ligar o atualizador num build local.
