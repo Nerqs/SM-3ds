@@ -954,6 +954,11 @@ Audio off on the 2DS (2026-10-03, WIDE on) changes little: A923 shown 44.3 (46.5
 
 ## Decisions log
 
+- 2026-12-22: PIXEL PERFECT's extra rows stay 8 above and 8 below again (but at a room's real top or bottom): TESTE 15's
+  lean away from red one-block screens is reverted. With the Landing Site's rock drawn (`kScenery`) it had no grey left
+  to hide, and it moved the whole view 7 px whenever such a screen came into the span (the owner saw the screen
+  "shrink", SM TESTE 16). In the 8 rooms it changed, the rows it hid show the room's own wall (B236's bricks, 99F9's
+  blocks) or the dark room above: no sky, nothing invented.
 - 2026-12-22 (proposal, not built yet): where the room's own data is unfinished beyond what the original camera
   showed (a red scroll screen of sky inside the mountain), WIDE draws scenery from a hand-made table of the room's
   own block numbers (`kScenery`, `source/sm_wide.c`) instead of guessing: draw only, only over the block the table

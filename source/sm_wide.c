@@ -646,35 +646,6 @@ static void ShownEdgesX(int *lo, int *hi) {
   *hi = g_room_still[0] + (last + 1) * 256;
 }
 
-// The room's vertical edges for the extra rows (PIXEL PERFECT), in screen rows: the first and last screen rows with a
-// screen the camera may enter (blue or green) or real room, among the columns the view spans. A red screen of one
-// block repeated above or below (open air in the Landing Site, 91F8, over its rock: the background's grey showed as a
-// band in the extra rows, owner's states 2026-12-22) is never on screen in the original: the extra rows lean away from
-// it, onto the room, when the view has room to.
-static bool ScreenUniform(int sx, int sy);
-static bool ScreenOpenY(int sx, int sy) {
-  return scrolls[sy * room_width_in_scrolls + sx] != 0 || !ScreenUniform(sx, sy);
-}
-
-static bool RowOpenY(int sy, int sx0, int sx1) {
-  if (sy < 0 || sy >= room_height_in_scrolls) return false;
-  for (int sx = sx0 < 0 ? 0 : sx0; sx <= sx1 && sx < room_width_in_scrolls; sx++)
-    if (ScreenOpenY(sx, sy)) return true;
-  return false;
-}
-
-// From the screen row the view's middle is in, up and down while the rows are open.
-static void ShownEdgesY(int *lo, int *hi) {
-  const int sx0 = FloorDiv256(-g_margin_x - g_room_still[0]), sx1 = FloorDiv256(255 + g_margin_x - g_room_still[0]);
-  const int mid = FloorDiv256(112 - g_room_still[1]);
-  if (!RowOpenY(mid, sx0, sx1)) return;
-  int first = mid, last = mid;
-  while (RowOpenY(first - 1, sx0, sx1)) first--;
-  while (RowOpenY(last + 1, sx0, sx1)) last++;
-  *lo = g_room_still[1] + first * 256;
-  *hi = g_room_still[1] + (last + 1) * 256;
-}
-
 static void BeforePpuDraw(void) {
   g_filled = false;
   ExplosionExtent();
@@ -743,9 +714,7 @@ static void BeforePpuDraw(void) {
   lean = lean > 0 ? 0 : lean < -2 * g_margin_x ? -2 * g_margin_x : lean;
   g_lean_ok = true, g_lean_room = room_ptr;
   SetLean(lean);
-  int edge_top = g_room_still[1], edge_bottom = g_room_still[3];
-  ShownEdgesY(&edge_top, &edge_bottom);
-  SetLeanY(LeanY(edge_top, edge_bottom));
+  SetLeanY(LeanY(g_room_still[1], g_room_still[3]));
   Bg2Shift();
   PublishView();
   // Every column, the game's own too: with WIDE on, the columns the game keeps up to date were left stale
