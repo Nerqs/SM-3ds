@@ -157,6 +157,7 @@ No ROM is needed to build, and none must ever be committed (the workflow refuses
 
 ## Credits and licences
 
+- [Nerqs](https://github.com/Nerqs): this fork (the game-style bottom screen, the map, the Old 3DS build).
 - [snesrev](https://github.com/snesrev/sm): the C reimplementation of the game (`sm/`, MIT, `sm/LICENSE.txt`).
 - [tinaut1986](https://github.com/tinaut1986/sm-3ds): the 3DS port this fork is built on (MIT).
 - [Charles Averill](https://github.com/CharlesAverill/sm-3ds): the first skeleton of the 3DS port.

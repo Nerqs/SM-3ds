@@ -385,8 +385,12 @@ banner.bnr: $(BANNER_IMAGE_FILE) $(BANNER_AUDIO_FILE)
 # (SMDH text fields are 64 characters at most in practice, like ../mzm).
 APP_LONG_DESC := $(shell printf '%s %s' "$(APP_TITLE)" "$(VERSION)" | cut -c1-64)
 
-icon.icn: $(TOPDIR)/$(ICON) version.h
+# bannertool keeps 32 characters of the publisher (the SMDH has room for 64): its 16 language copies are taken from
+# the .smdh smdhtool made for the 3dsx, which keeps them all.
+icon.icn: $(TOPDIR)/$(ICON) version.h $(OUTPUT_FILE).smdh
 	@$(BANNERTOOL) makesmdh -s "$(APP_TITLE)" -l "$(APP_LONG_DESC)" -p "$(APP_AUTHOR)" -i $(TOPDIR)/$(ICON) -o icon.icn > /dev/null
+	@for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do dd if=$(OUTPUT_FILE).smdh of=icon.icn bs=1 count=128 \
+	  skip=$$((392 + i * 512)) seek=$$((392 + i * 512)) conv=notrunc 2>/dev/null; done
 
 $(OUTPUT_FILE).elf: $(OFILES)
 

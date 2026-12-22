@@ -3,7 +3,7 @@
 # both read and write the same data folder (saves, states), each with its own settings file.
 APP_TITLE = Super Metroid 3DS New
 APP_DESCRIPTION = A port of Super Metroid for the 3DS
-APP_AUTHOR = snesrev, C. Averill, tinaut1986
+APP_AUTHOR = Nerqs, snesrev, C. Averill, tinaut1986
 APP_PRODUCT_CODE = SM3DS-NEW
 APP_UNIQUE_ID = 0xF53D1
 ifeq ($(OLD3DS),1)

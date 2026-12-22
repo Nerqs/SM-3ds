@@ -157,6 +157,7 @@ encontrar uma).
 
 ## Créditos e licenças
 
+- [Nerqs](https://github.com/Nerqs): este fork (a tela de baixo no estilo do jogo, o mapa, a versão Old 3DS).
 - [snesrev](https://github.com/snesrev/sm): a reimplementação em C do jogo (`sm/`, MIT, `sm/LICENSE.txt`).
 - [tinaut1986](https://github.com/tinaut1986/sm-3ds): o port para 3DS em que este fork se baseia (MIT).
 - [Charles Averill](https://github.com/CharlesAverill/sm-3ds): o primeiro esqueleto do port para 3DS.
