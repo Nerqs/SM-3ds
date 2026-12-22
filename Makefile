@@ -160,6 +160,9 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 # Version File
 #---------------------------------------------------------------------------------
 
+# OLD3DS=1: the light build for Old 3DS / 2DS (resources/AppInfo: its own title and unique ID; build_config.h:
+# OLD3DS_BUILD). New 3DS is the default.
+OLD3DS ?= 0
 include resources/AppInfo
 
 # Generated at parse time and rewritten only when its content changes, so a new
@@ -183,9 +186,12 @@ $(shell mkdir -p $(BUILD) && printf '$(VERSION_H_TEXT)' > $(VERSION_H).tmp && \
 # Build options the frontend reads, written the same way: switching one rebuilds the
 # files that include build_config.h, with no `make clean`.
 #   DEBUG_TOOLS=1  Debug tab, teleport, item/map editing on the Status tab.
+#   UPDATE_REPO=owner/name  the GitHub repository whose releases the self-updater follows; empty (the default) turns
+#                  the updater off (it would otherwise offer another fork's builds). CI passes its own repository.
 DEBUG_TOOLS ?= 0
+UPDATE_REPO ?=
 BUILD_CONFIG_H := $(BUILD)/build_config.h
-BUILD_CONFIG_H_TEXT := \#pragma once\n\#define DEBUG_TOOLS $(DEBUG_TOOLS)\n
+BUILD_CONFIG_H_TEXT := \#pragma once\n\#define DEBUG_TOOLS $(DEBUG_TOOLS)\n\#define OLD3DS_BUILD $(OLD3DS)\n\#define UPDATE_REPO "$(UPDATE_REPO)"\n
 $(shell printf '$(BUILD_CONFIG_H_TEXT)' > $(BUILD_CONFIG_H).tmp && \
 	(cmp -s $(BUILD_CONFIG_H).tmp $(BUILD_CONFIG_H) && rm -f $(BUILD_CONFIG_H).tmp || mv -f $(BUILD_CONFIG_H).tmp $(BUILD_CONFIG_H)))
 

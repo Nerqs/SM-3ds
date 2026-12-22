@@ -1,5 +1,14 @@
+# This fork's own title and unique ID (tinaut1986's port is 0x7E8E5), so installing it replaces neither that app nor
+# the other build of this one. OLD3DS=1 is the light build for Old 3DS / 2DS, a title of its own beside the New one;
+# both read and write the same data folder (saves, states), each with its own settings file.
 APP_TITLE = Super Metroid 3DS Port
 APP_DESCRIPTION = A port of Super Metroid for the 3DS
 APP_AUTHOR = snesrev, C. Averill, tinaut1986
-APP_PRODUCT_CODE = SMtroid
-APP_UNIQUE_ID = 0x7E8E5
+APP_PRODUCT_CODE = SM3DS-NEW
+APP_UNIQUE_ID = 0xF53D1
+ifeq ($(OLD3DS),1)
+APP_TITLE = Super Metroid 3DS Old
+APP_DESCRIPTION = Super Metroid for the 3DS, light build for Old 3DS and 2DS
+APP_PRODUCT_CODE = SM3DS-OLD
+APP_UNIQUE_ID = 0xF53D2
+endif

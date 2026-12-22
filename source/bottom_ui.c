@@ -47,7 +47,9 @@ UiOptions g_ui = {
   .auto_update = true,
   .update_beta = DEBUG_TOOLS != 0,   // pre-release builds follow the betas
   .new3ds_speedup = true,
-  .hud_auto_hide = 2,   // the whole HUD is on the bottom screen: none on the top one
+  // The whole HUD is on the bottom screen: none on the top one. Old 3DS build: on the top screen, as the original, so
+  // the bottom screen is not redrawn whenever the energy or a count changes (~15 ms a redraw there, P2.7).
+  .hud_auto_hide = OLD3DS_BUILD ? 0 : 2,
   // On in every build: it is what makes Old 3DS playable (2DS: ~60 fps against ~25 with
   // the CPU renderer), and any frame it cannot draw goes to the CPU renderer anyway.
   // DEBUG_TOOLS builds can switch it off for the session (Debug tab, RENDERER).
@@ -4257,7 +4259,12 @@ static void DrawUnlockNotice(Surface s) {
 // off, buffered or direct) and the FTP server as they were left, so a build installed over FTP
 // comes back reachable.
 
+// The Old 3DS build keeps its own settings (its lighter defaults), beside the same saves and states.
+#if OLD3DS_BUILD
+#define CONFIG_PATH "config-old.ini"
+#else
 #define CONFIG_PATH "config.ini"
+#endif
 
 typedef struct {
   int tab, pacing, audio, fps_overlay, pixel_perfect, wide, language, map_zoom, auto_update, update_beta, hud_hide, hud_side, spoilers,
@@ -5513,6 +5520,9 @@ bool BottomUi_Init(const UiRomInfo *rom) {
   SmMap_Init();
   SmWarp_Init();
   APT_CheckNew3DS(&g_is_new3ds);
+#if OLD3DS_BUILD
+  g_is_new3ds = false;   // the Old 3DS build: no ZL / ZR rows or hints, no 804 MHz, on any console
+#endif
   g_ui.new3ds_speedup = g_is_new3ds;   // always the fast mode where there is one (an old config.ini's choice is ignored)
   UiLang_Set(UiLang_FromSystem());   // until config.ini says otherwise
   LoadConfig();

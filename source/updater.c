@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "build_config.h"
 #include "updater.h"
 #include "hb_install.h"
 #include "net_service.h"
@@ -15,7 +17,16 @@
 
 extern void Main_RequestQuit(void);   // main.c
 
-#define UPDATER_DEFAULT_URL "https://api.github.com/repos/tinaut1986/sm-3ds/releases?per_page=8"
+/* The releases this build follows: UPDATE_REPO, set when building (Makefile; CI passes its own repository). Empty, the
+ * updater is off unless update_url.txt names a server: a build of this fork must not install another fork's release. */
+#define UPDATER_DEFAULT_URL "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=8"
+#define UPDATER_HAS_REPO (sizeof(UPDATE_REPO) > 1)
+/* Each build takes only its own asset from a release that carries both (…-new.cia, …-old.3dsx). */
+#if OLD3DS_BUILD
+#define UPDATER_VARIANT "-old"
+#else
+#define UPDATER_VARIANT "-new"
+#endif
 #define UPDATER_DIR "update"   // in the data folder, which is the working directory
 #define UPDATER_CIA_PATH UPDATER_DIR "/sm-update.cia"
 #define UPDATER_3DSX_PATH UPDATER_DIR "/sm-update.3dsx"   /* the Homebrew Launcher build */
@@ -355,7 +366,7 @@ static const char* ResolveUrl(void) {
         if (fgets(url, sizeof(url), f)) n = strcspn(url, "\r\n");
         fclose(f);
     }
-    if (n < 8) return UPDATER_DEFAULT_URL;
+    if (n < 8) return UPDATER_HAS_REPO ? UPDATER_DEFAULT_URL : NULL;
     url[n] = '\0';
     return url;
 }
@@ -408,11 +419,17 @@ static bool DoCheck(void) {
 
     sState = UPD_CHECKING;
     SetMessage("%s", "");
-    if (HttpGet(ResolveUrl(), &sink) != 0) {
+    const char* url = ResolveUrl();
+    if (!url) {   /* no repository to follow (UPDATE_REPO empty) */
+        free(js.buf);
+        Fail("UPDATES OFF IN THIS BUILD", 0);
+        return false;
+    }
+    if (HttpGet(url, &sink) != 0) {
         free(js.buf);
         return false;
     }
-    if (!Updater_PickRelease(js.buf, sBeta, sHomebrew ? ".3dsx" : ".cia", &rel)) {
+    if (!Updater_PickRelease(js.buf, sBeta, sHomebrew ? UPDATER_VARIANT ".3dsx" : UPDATER_VARIANT ".cia", &rel)) {
         free(js.buf);
         Fail("NO RELEASE FOUND", 0);
         return false;
@@ -557,7 +574,8 @@ void Updater_Init(bool auto_check, bool beta) {
     sHomebrew = HbInstall_IsHomebrew();
     mkdir(UPDATER_DIR, 0777);
     LoadNotesCache();
-    if (auto_check) StartJob(JOB_AUTO_CHECK);
+    /* No repository and no update_url.txt: no check at boot (CHECK FOR UPDATES says the updates are off). */
+    if (auto_check && (UPDATER_HAS_REPO || access("update_url.txt", F_OK) == 0)) StartJob(JOB_AUTO_CHECK);
 }
 
 void Updater_SetBeta(bool beta) { sBeta = beta; }

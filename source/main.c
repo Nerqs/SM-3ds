@@ -804,7 +804,9 @@ int main(int argc, char** argv) {
   chdir(ROM_DATA_DIR);
 
   g_start_tick = svcGetSystemTick();
-  osSetSpeedupEnable(true);   // New 3DS: 804 MHz, always
+  // New 3DS: 804 MHz, always. The Old 3DS build never asks for it, so on a New 3DS it runs at an Old 3DS's 268 MHz with
+  // no L2 cache: an approximation of one (the memory, the cores' sharing and the GPU's load still differ).
+  osSetSpeedupEnable(!OLD3DS_BUILD);
   // 24-bit framebuffers: HOME shows black instead of the game's screen when they are 32-bit (#20).
   gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, false);
   hidInit();
@@ -863,6 +865,12 @@ int main(int argc, char** argv) {
     Debug_LogSetBuffered(!BottomUi_DebugLogDirect());
     Debug_LogSetEnabled(true);
   }
+#endif
+#if OLD3DS_BUILD
+  // The Old build writes the debug log (buffered: the stats every 5 s, the settings), so a playtest on any console
+  // leaves its frame times behind in debug/.
+  Debug_LogSetBuffered(true);
+  Debug_LogSetEnabled(true);
 #endif
   {
     bool n3ds = false;
@@ -953,6 +961,11 @@ int main(int argc, char** argv) {
     {
       // The HID key bits are the Button numbers (A = 0 ... Y = 11).
       u32 down = hidKeysDown(), up = hidKeysUp();
+#if OLD3DS_BUILD
+      // An Old 3DS has no ZL, ZR or C-stick: the Old build ignores them on a New 3DS too, as the console it stands for.
+      enum { kNewOnlyKeys = KEY_ZL | KEY_ZR | KEY_CSTICK_RIGHT | KEY_CSTICK_LEFT | KEY_CSTICK_UP | KEY_CSTICK_DOWN };
+      down &= ~(u32)kNewOnlyKeys, up &= ~(u32)kNewOnlyKeys;
+#endif
 #if DEBUG_TOOLS
       DebugLink_Poll(&down, &up, g_logic_frames);   // buttons and requests from the PC (SITE over FTP)
 #endif
