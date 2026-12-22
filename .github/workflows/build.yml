@@ -1,0 +1,102 @@
+name: Build
+
+# Every push builds both versions (New 3DS and the light Old 3DS one) as .3dsx and .cia and keeps them as a
+# downloadable artifact of the run (Actions tab). A tag v* also publishes them on a GitHub Release, which the
+# consoles' self-updater follows (UPDATE_REPO below: this repository).
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      # The devkitPro toolchain, pinned. Bump deliberately.
+      image: devkitpro/devkitarm:20260610
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install 3DS portlibs
+        run: dkp-pacman -S --needed --noconfirm 3ds-curl 3ds-mbedtls 3ds-zlib
+
+      - name: Version
+        id: vars
+        run: |
+          git config --global --add safe.directory '*'
+          case "$GITHUB_REF" in
+            refs/tags/*) TAG="${GITHUB_REF#refs/tags/}" ;;
+            *) TAG=$(git describe --tags --always) ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build New 3DS and Old 3DS versions
+        run: |
+          export DEVKITPRO=/opt/devkitpro DEVKITARM=/opt/devkitpro/devkitARM
+          chmod +x tools/bin/bannertool tools/bin/makerom
+          export PATH=$GITHUB_WORKSPACE/tools/bin:/opt/devkitpro/tools/bin:$PATH
+          # The ROM is never part of the repository or of a build.
+          if find . -path ./.git -prune -o -type f \( -iname '*.sfc' -o -iname '*.smc' \) -print | grep -q .; then
+            echo "A ROM file is in the repository: refusing to build"; exit 1
+          fi
+          mkdir -p dist
+          for v in new old; do
+            if [ $v = old ]; then OLD=1; OUT=SuperMetroid3DSOld; else OLD=0; OUT=SuperMetroid3DSPort; fi
+            make clean > /dev/null
+            # cia and 3dsx in separate makes: one -j make of both runs two sub-makes on the same build dir.
+            make -j$(nproc) FULL_NATIVE=1 OLD3DS=$OLD UPDATE_REPO=${{ github.repository }} cia
+            make -j$(nproc) FULL_NATIVE=1 OLD3DS=$OLD UPDATE_REPO=${{ github.repository }} 3dsx
+            # The names the updater looks for (source/updater.c: -new / -old, by extension).
+            cp output/$OUT.cia dist/SuperMetroid3DS-$v.cia
+            cp output/$OUT.3dsx dist/SuperMetroid3DS-$v.3dsx
+          done
+          ls -la dist
+
+      - name: Keep the builds (Actions artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperMetroid3DS-${{ steps.vars.outputs.tag }}
+          path: dist/*
+
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${{ steps.vars.outputs.tag }}"
+          PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          {
+            # The updater shows this block on the console before installing (source/updater_parse.c): keep the markers.
+            if [ -f "docs/release-notes/${TAG}.md" ]; then
+              echo "<!-- sm-notes -->"; echo "## What's new"; echo; cat "docs/release-notes/${TAG}.md"; echo; echo "<!-- /sm-notes -->"; echo
+            fi
+            echo "## Downloads"
+            echo
+            echo "- SuperMetroid3DS-new.cia / .3dsx: New 3DS and New 2DS."
+            echo "- SuperMetroid3DS-old.cia / .3dsx: the light version for Old 3DS, 3DS XL and 2DS."
+            echo
+            echo "Install a .cia with FBI, or copy a .3dsx to /3ds/ for the Homebrew Launcher."
+            echo "The ROM is not included: put your own Super Metroid (Japan, USA) ROM in sdmc:/3ds/Super Metroid 3DS/."
+            echo
+            echo "## Changes"
+            echo
+            git log ${PREV:+${PREV}..}HEAD --no-merges --pretty='- %s (%h)'
+          } > release_notes.md
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag }}
+          name: ${{ steps.vars.outputs.tag }}
+          body_path: release_notes.md
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -954,6 +954,13 @@ Audio off on the 2DS (2026-10-03, WIDE on) changes little: A923 shown 44.3 (46.5
 
 ## Decisions log
 
+- 2026-12-22: this fork builds two titles from one tree: New 3DS (default) and `OLD3DS=1`, a light build for Old 3DS /
+  2DS (no ZL / ZR / C-stick, no 804 MHz, HUD on the top screen by default, `config-old.ini`, debug log on; same saves
+  and states). Both have their own unique IDs (0xF53D1, 0xF53D2), not tinaut1986's 0x7E8E5. The self-updater follows
+  `UPDATE_REPO` (empty: off) and takes the asset of its own build (`-new` / `-old`). `.github/workflows/build.yml`
+  replaces upstream's release workflow (no Discord, no beta channel): both builds on every push, a Release on `v*`
+  tags. `build-all.ps1` builds both on Windows, the `.cia` through WSL (`tools/make-cia.sh`). The CIA's micro version
+  is 4 bits: the fork's versions start at v1.1.0.
 - 2026-12-22: PIXEL PERFECT's extra rows stay 8 above and 8 below again (but at a room's real top or bottom): TESTE 15's
   lean away from red one-block screens is reverted. With the Landing Site's rock drawn (`kScenery`) it had no grey left
   to hide, and it moved the whole view 7 px whenever such a screen came into the span (the owner saw the screen

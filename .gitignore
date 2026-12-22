@@ -102,3 +102,6 @@ source/lang/parser/*.hh
 *.SFC
 .3ds_ftp_ip
 __pycache__/
+
+# build-all.ps1 output
+dist/
