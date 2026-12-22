@@ -189,6 +189,11 @@ static void TestWide(const char *label) {
   GpuPpu_SetHudX(hud_x);
   GpuPpu_SetHudY(hud_y);
   GpuPpu_SetExtraRows(et, eb);
+  // HUD_SPREAD=0..100: OPTIONS -> HUD SPREAD, as main.c applies it (the margin each side, the extra rows above).
+  if (getenv("HUD_SPREAD") && SmWide_Gameplay()) {
+    const int spread = atoi(getenv("HUD_SPREAD"));
+    GpuPpu_SetHudSpread(ml * spread / 100, (et + hud_y) * spread / 100);
+  }
   GpuPpu_SetNarrowBg3Rows(getenv("WIDE_EDGE") ? 0 : kSmWideHudRows);
   GpuPpu_SetNarrowBg3Map(kSmWideMessageBoxMap);
   GpuPpu_SetWindow2Extent(SmWide_Window2Extent());
@@ -233,6 +238,7 @@ static void TestWide(const char *label) {
   GpuPpu_SetHudY(0);
   GpuPpu_SetLayerShiftX(1, 0);
   GpuPpu_SetExtraRows(0, 0);
+  GpuPpu_SetHudSpread(0, 0);
   GpuPpu_SetNarrowBg3Rows(0);
   GpuPpu_SetNarrowBg3Map(-1);
   g_gpu_ppu_obj_x = g_gpu_ppu_obj_y = NULL;
@@ -1389,6 +1395,21 @@ int main(int argc, char **argv) {
         const char *h = getenv("SCROLLS_HEX");
         for (int i = 0; i < 50 && h[2 * i] && h[2 * i + 1]; i++) { unsigned v; sscanf(h + 2 * i, "%2x", &v); scrolls[i] = (uint8)v; }
       }
+      // STATE_WRAM=saveN.sav: a console save state's WRAM (camera, Samus, the room's level and scrolls) over the game's on
+      // frame 1, after the warp into the same room: the 64-bit host cannot load the state itself (its layout is the
+      // console's), but the WIDE fill draws BG1 from the level data, so the view is the console's. The state's WRAM is
+      // at byte 144483 of its snapshot, after the 64-byte header, the log and the base snapshot (hdr[2], hdr[5]).
+      if (getenv("STATE_WRAM") && k == 1) {
+        FILE *sf = fopen(getenv("STATE_WRAM"), "rb");
+        uint32_t hdr[16];
+        if (sf && fread(hdr, 4, 16, sf) == 16 && !fseek(sf, 64 + (long)hdr[2] + (long)hdr[5] + 144483, SEEK_SET) &&
+            fread(g_ram, 1, 0x20000, sf) == 0x20000)
+          printf("STATE_WRAM: room %04x camera %d,%d Samus %d,%d\n", room_ptr, layer1_x_pos, layer1_y_pos, samus_x_pos,
+                 samus_y_pos);
+        else
+          printf("STATE_WRAM: cannot read %s\n", getenv("STATE_WRAM"));
+        if (sf) fclose(sf);
+      }
       if (getenv("FIREFLEA_DARK")) fireflea_darkness_level = (uint16)atoi(getenv("FIREFLEA_DARK"));
       // ROOM_INPUT2=hex@frame: other buttons from that frame on (e.g. come back through a door).
       if (getenv("ROOM_INPUT2")) {
@@ -1466,6 +1487,39 @@ int main(int argc, char **argv) {
           for (int x = bx; x < bx + bw; x++)
             printf(" %04x/%02x", level_data[y * room_width_in_blocks + x], BTS[y * room_width_in_blocks + x]);
           printf("\n");
+        }
+    }
+    // SCENERY_LIST=1: red scroll screens of one air block (type 0) beside a screen the camera shows whose touching
+    // row or column is mostly solid: where the margins or PIXEL PERFECT's extra rows show sky against rock, the
+    // places a draw-only scenery patch (sm_wide.c, kScenery) would help. Side: the shown neighbour's direction.
+    if (getenv("SCENERY_LIST")) {
+      const int sw = room_width_in_scrolls, sh = room_height_in_scrolls, w = room_width_in_blocks;
+      for (int sy = 0; sy < sh; sy++)
+        for (int sx = 0; sx < sw; sx++) {
+          if (scrolls[sy * sw + sx]) continue;
+          const uint16 first = level_data[sy * 16 * w + sx * 16];
+          // SCENERY_LIST=2: also screens of mostly air (200 of 256 blocks or more), not one block.
+          int air = 0, same = 0;
+          for (int i = 0; i < 256; i++) {
+            const uint16 v = level_data[(sy * 16 + i / 16) * w + sx * 16 + i % 16];
+            air += (v >> 12) == 0, same += v == first;
+          }
+          if (!(same == 256 && (first >> 12) == 0) && !(atoi(getenv("SCENERY_LIST")) == 2 && air >= 200)) continue;
+          static const int d[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+          static const char *side[4] = { "above", "below", "left", "right" };
+          for (int k = 0; k < 4; k++) {
+            const int nx = sx + d[k][0], ny = sy + d[k][1];
+            if (nx < 0 || ny < 0 || nx >= sw || ny >= sh || !scrolls[ny * sw + nx]) continue;
+            int solid = 0;
+            for (int i = 0; i < 16; i++) {
+              const int bx = k < 2 ? nx * 16 + i : nx * 16 + (k == 2 ? 15 : 0);
+              const int by = k < 2 ? ny * 16 + (k == 0 ? 15 : 0) : ny * 16 + i;
+              solid += (level_data[by * w + bx] >> 12) != 0;
+            }
+            if (solid >= 8)
+              printf("SCENERY room %04X screen %d,%d block %04x (%d air) shown %s, %d/16 solid along it\n", rooms[r].header,
+                     sx, sy, first, air, side[k], solid);
+          }
         }
     }
     if (getenv("LAYER2_INFO"))

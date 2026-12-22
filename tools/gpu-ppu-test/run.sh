@@ -19,6 +19,8 @@
 # WIDE_BG2_CLIP=1: a boss's BG2 body drawn once, as the console does (SmWide_Bg2Clip; off by default, the hashes predate it).
 # WIDE_SCAN=1 (rooms mode, with WIDE): how much black WIDE shows from every camera position of every room (SCAN lines;
 # SCAN_PART=i/n, SCAN_ROOMS=hex,hex, SCAN_SAVE_ALL=1; docs/debug-tools.md, "Black in the WIDE margins").
+# STATE_WRAM=file.sav: a console state's WRAM on the first frame (its exact spot); HUD_SPREAD=0..100; SCENERY_LIST=1|2:
+# red air screens against rock that a scenery patch would cover (same section of docs/debug-tools.md).
 # WIDE_Y=N: N extra rows above and below (PIXEL PERFECT), leaning off a room's top or bottom;
 # WIDE_LEAN=1 prints each frame's lean; WIDE_HUD_INBAND=1 draws the reference's HUD in its band.
 # FORCE_STATE=n sets the game state on frame 5 of the rooms mode (38: the ending).

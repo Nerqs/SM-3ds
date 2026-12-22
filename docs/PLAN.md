@@ -954,6 +954,13 @@ Audio off on the 2DS (2026-10-03, WIDE on) changes little: A923 shown 44.3 (46.5
 
 ## Decisions log
 
+- 2026-12-22 (proposal, not built yet): where the room's own data is unfinished beyond what the original camera
+  showed (a red scroll screen of sky inside the mountain), WIDE draws scenery from a hand-made table of the room's
+  own block numbers (`kScenery`, `source/sm_wide.c`) instead of guessing: draw only, only over the block the table
+  expects and only while the screen stays red, so level data, collision, the map and the save are untouched and the
+  original 256x224 view never changes. Guessing (TESTE 13's repeated edges) invented scenery; leaning the extra rows
+  away (TESTE 15) cannot help when the same row has an open screen beside. The scan (`SCENERY_LIST`) finds 5 such
+  screens in 4 rooms: the Landing Site's two are patched.
 - 2026-12-22: the STATES list is ordered by creation (the state's id, newest first), no longer by the last save (the
   owner's wish: saving over a state sent it to the top, with the highest number, as P4.11 did). Saving over a state keeps
   its place and number and shows its new date and picture; the on-screen list (`BottomUi_StateSaved`) and the list read

@@ -319,3 +319,10 @@ than the one on arrival, mode 7 rooms or rooms with no door.
 ```sh
 WIDE=72 WIDE_Y=8 HIDE_HUD=3 WIDE_SCAN=1 SCAN_PART=0/4 tools/gpu-ppu-test/run.sh ROM rooms 1 | grep ^SCAN
 ```
+
+A console state's exact spot: `STATE_WRAM=save2.sav` (rooms mode, warping into the state's room) puts the state's WRAM
+over the game's on the first frame, so the camera, Samus, the room's level and its scroll screens are the console's
+(the 64-bit host cannot load the state itself). `HUD_SPREAD=0..100` applies OPTIONS -> HUD SPREAD as `main.c` does.
+`SCENERY_LIST=1` prints, for every room, the red scroll screens of one air block beside a screen the camera shows whose
+touching row or column is mostly solid: sky against rock in the margins or the extra rows, where a draw-only scenery
+patch (`kScenery` in `source/sm_wide.c`) helps; `SCENERY_LIST=2` also lists red screens of mostly air.

@@ -181,6 +181,32 @@ static void PutBlock(Ppu *ppu, uint16_t base, int vx, int vy, uint16_t block) {
 // room shakes add to the BG scroll registers after the game has placed its columns: mapping
 // by the shaken scroll put blocks one column off whenever the shake crossed a block edge,
 // and they showed once the camera brought those columns into view; Ceres escape).
+// ---- Scenery the margins add ---------------------------------------------------------------
+// Places beyond what the original camera ever showed (red scroll screens) where the room's data is unfinished: a
+// screen of one block where the mountain should go on. The margins and extra rows show the room's own block from
+// this table instead, for drawing only: level data, collision, the map and the save are untouched, and a screen that
+// turns blue (the camera may then show it) draws its real data again. Only block numbers of the room's own tileset
+// (bit 10 flips X, bit 11 Y), and only over the block the table expects, so another room state's data is left alone.
+typedef struct { uint16 room; uint8 x0, y0, x1, y1; uint16 from, block; } SceneryPatch;   // blocks [x0,x1) x [y0,y1)
+static const SceneryPatch kScenery[] = {
+  // Landing Site (91F8): screens (0,1) and (0,3) are sky inside the mountain, with no edge pieces where they meet the
+  // rock; PIXEL PERFECT's rows above the cave below (camera at y 512 or 1024) showed them as a grey band (owner's
+  // states, 2026-12-22). Both are rock all round (8111, the plain rock below, above and beside them), so they become that rock; the
+  // camera shows (0,3) from above too (the cave of screen row 2, its rows below).
+  { 0x91F8, 0, 16, 16, 32, 0x00FF, 0x8111 },
+  { 0x91F8, 0, 48, 16, 64, 0x00FF, 0x8111 },
+};
+
+static uint16 SceneryBlock(int bx, int by, uint16 v) {
+  for (size_t i = 0; i < sizeof(kScenery) / sizeof(kScenery[0]); i++) {
+    const SceneryPatch *s = &kScenery[i];
+    if (s->room != room_ptr || v != s->from || bx < s->x0 || bx >= s->x1 || by < s->y0 || by >= s->y1) continue;
+    if (scrolls[(by >> 4) * room_width_in_scrolls + (bx >> 4)] != 0) continue;   // the camera may show it: real data
+    return s->block;
+  }
+  return v;
+}
+
 static void FillLayer(Ppu *ppu, const uint16 *data, uint8 sc, uint16 hofs, uint16 vofs, uint16 base_h,
                       uint16 base_v, uint16 lx, uint16 ly, bool all_columns) {
   if (!(sc & 1)) return;   // not a 64-column tilemap: not the layout the game streams
@@ -204,7 +230,7 @@ static void FillLayer(Ppu *ppu, const uint16 *data, uint8 sc, uint16 hofs, uint1
       if (game_column && j >= 1 && j <= 14) continue;
       const int by = ly0 + j;
       if (by < 0 || by >= h) continue;
-      PutBlock(ppu, base, vx0 + k, vy0 + j, data[by * w + bx]);
+      PutBlock(ppu, base, vx0 + k, vy0 + j, data == level_data ? SceneryBlock(bx, by, data[by * w + bx]) : data[by * w + bx]);
     }
   }
 }
