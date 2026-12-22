@@ -395,6 +395,9 @@ gpu_ppu_3ds.o: gpu_ppu.shbin.o
 
 $(OUTPUT_FILE).3dsx: $(OUTPUT_FILE).elf $(OUTPUT_FILE).smdh
 
+# devkitPro's smdh rule depends on nothing: a new icon or title must rebuild it.
+$(OUTPUT_FILE).smdh: $(TOPDIR)/$(ICON) version.h
+
 $(OUTPUT_FILE).3ds: $(OUTPUT_FILE).elf banner.bnr icon.icn $(ROMFS_FILES)
 	@$(MAKEROM) -f cci -o $(OUTPUT_FILE).3ds -DAPP_ENCRYPTED=true $(COMMON_MAKEROM_PARAMS)
 	@echo "built ... $(notdir $@)"
