@@ -304,3 +304,18 @@ copied from the console, runs FRAMES frames and writes the same set plus a PNG. 
 builds 32-bit with `-malign-double` (`HOST_CFLAGS` overrides) because a state's size
 depends on the emulator struct layout, and that is the x86 layout that matches the
 3DS (a 64-bit build refuses console states).
+
+## Black in the WIDE margins (PC only)
+
+`WIDE_SCAN=1` in `tools/gpu-ppu-test` (rooms mode, with `WIDE` and `WIDE_Y`) goes through every room with doors: for
+every position on a half-screen grid whose screens are not red on arrival it warps the camera there, runs three frames
+and prints a `SCAN` line with how much of the side margins, of the extra rows and of the view below the HUD is black.
+A position whose margins or rows are more than 2 % black also writes a half-size `scan-ROOM-NN.ppm`. `SCAN_PART=i/n`
+runs every n-th room from the i-th (four parts side by side take a few minutes), `SCAN_ROOMS=9A44,A471` only those
+rooms, `SCAN_SAVE_ALL=1` a picture of every position. Black in the view itself means a dark room: compare the margins
+against it before calling them a defect. It cannot see scripted scenes (bosses, Ceres, the escape), room states other
+than the one on arrival, mode 7 rooms or rooms with no door.
+
+```sh
+WIDE=72 WIDE_Y=8 HIDE_HUD=3 WIDE_SCAN=1 SCAN_PART=0/4 tools/gpu-ppu-test/run.sh ROM rooms 1 | grep ^SCAN
+```

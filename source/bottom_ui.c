@@ -1467,7 +1467,7 @@ static void StatusTouch(int x, int y) {
 enum { kHudBarH = 32, kHudBarItems = 5, kNavButtons = 3 };
 static const uint8_t kHudBarX[kHudBarItems] = { 88, 127, 154, 181, 208 };   // by kSmHudMissiles + i, as kHudIcons
 enum { kHudBig = 12 };   // the weapons' tiles in the bar and the column: half as big again as the game's
-enum { kSideX = 252, kSideY0 = 26, kSideW = SCREEN_W - kSideX, kSideItemY = 64, kSideItemH = 29 };   // the column
+enum { kSideX = 252, kSideY0 = 26, kSideW = SCREEN_W - kSideX, kSideItemY = 66, kSideItemH = 28 };   // the column
 
 static bool SideHud(void) { return g_ui.hud_side && g_tab == TAB_MAP && g_modal == MODAL_NONE; }   // a window has the whole screen
 static uint32_t g_hud_bar_key;
@@ -1532,8 +1532,39 @@ static void DrawHudItemAs(Surface s, int i, int x, int y, int size) {
                       HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k]);
 }
 static void DrawHudItem(Surface s, int i, int x, int y) { DrawHudItemAs(s, i, x, y, kHudBig); }
-// In the column the square icons (2x2 tiles) are drawn bigger, about as big as the missile's (3x2): 28x28 and 36x24.
-static int SideIconSize(int i) { return kHudIcons[i].w == 3 ? kHudBig : 14; }
+
+// A square icon (2x2 tiles) as wide as the missile's (3x2): its box widened by repeating the column inside each side
+// edge four times, the picture untouched; at the bar's 1.5x, 36x24 like the missile.
+static void DrawHudItemWide(Surface s, int i, int x, int y) {
+  if (kHudIcons[i].w == 3) {
+    DrawHudItem(s, i, x, y);
+    return;
+  }
+  uint8_t idx[16][16];
+  uint16_t pal_entry = 0;
+  for (int k = 0; k < 4; k++) {
+    const uint16_t e = HudBarLit(i) ? (uint16_t)(kHudIcons[i].t[k] & ~0x0400) : kHudIcons[i].t[k];
+    pal_entry = e;
+    const uint8_t *gfx = RomPtr(0x9AB200 + (e & 0x3FF) * 16);
+    for (int py = 0; py < 8; py++) {
+      const uint8_t *row = gfx + ((e & 0x8000) ? 7 - py : py) * 2;
+      for (int px = 0; px < 8; px++) {
+        const int bit = (e & 0x4000) ? px : 7 - px;
+        idx[k / 2 * 8 + py][k % 2 * 8 + px] = (uint8_t)((row[0] >> bit & 1) | (row[1] >> bit & 1) << 1);
+      }
+    }
+  }
+  const uint16_t *pal = (const uint16_t *)RomPtr(0xB6F000 + (pal_entry >> 10 & 7) * 8);
+  for (int oy = 0; oy < 24; oy++) {
+    const int sy = oy * 16 / 24;
+    for (int ox = 0; ox < 36; ox++) {
+      const int wx = ox * 24 / 36;   // in the 24-wide icon
+      const int sx = wx == 0 ? 0 : wx < 5 ? 1 : wx < 19 ? wx - 4 : wx < 23 ? 14 : 15;
+      const int c = idx[sy][sx];
+      if (c) UiFillRect(s, x + ox, y + oy, 1, 1, Bgr555ToRgb(pal[c]));
+    }
+  }
+}
 
 // OPTIONS -> HUD LAYOUT, on the MAP page: the energy and the weapons in a column on the right, the weapons in rows
 // easy to tap, their counts beside them.
@@ -1555,9 +1586,8 @@ static void DrawHudSide(Surface s) {
   for (int i = 0, n = 0; i < kHudBarItems; i++) {
     if (!HudBarHas(i)) continue;
     const int y = kSideItemY + n++ * kSideItemH;
-    const int size = SideIconSize(i);
-    DrawHudItemAs(s, i, kSideX + 4, y + (28 - kHudIcons[i].h * size) / 2, size);
-    if (i < 3) DrawHudNumber(s, kSideX + 4 + kHudIcons[i].w * size + 2, y + 10, i == 0 ? 3 : 2, ammo[i]);
+    DrawHudItemWide(s, i, kSideX + 4, y + 2);   // every weapon as wide as the missile
+    if (i < 3) DrawHudNumber(s, kSideX + 4 + 36 + 2, y + 10, i == 0 ? 3 : 2, ammo[i]);
   }
 }
 

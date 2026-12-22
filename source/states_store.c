@@ -149,9 +149,13 @@ bool States_WriteShot(int id, const uint16_t *rgb565) {
   Path(path, sizeof(path), id, "img");
   FILE *f = fopen(path, "wb");
   if (!f) return false;
-  const uint16_t head[3] = { 0x4D53 /* "SM" */, kStateShotW, kStateShotH };
-  const bool ok = fwrite(head, sizeof(head), 1, f) == 1 &&
-                  fwrite(rgb565, 2, kStateShotW * kStateShotH, f) == (size_t)(kStateShotW * kStateShotH);
+  // One write, not stdio's 1 KB pieces: on the console each piece is a card access (861 ms for the 48 KB through the
+  // buffer, state-timing.txt of TESTE 12).
+  setvbuf(f, NULL, _IONBF, 0);
+  static uint16_t buf[3 + kStateShotW * kStateShotH];
+  buf[0] = 0x4D53 /* "SM" */, buf[1] = kStateShotW, buf[2] = kStateShotH;
+  memcpy(buf + 3, rgb565, sizeof(uint16_t) * kStateShotW * kStateShotH);
+  const bool ok = fwrite(buf, sizeof(buf), 1, f) == 1;
   fclose(f);
   return ok;
 }

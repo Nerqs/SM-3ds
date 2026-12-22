@@ -136,6 +136,8 @@ static StereoPlane QuadStereoPlane(const StereoFrame *sf, const GpuQuad *qd, boo
 static int g_eproj_margin_frames, g_eproj_margin_max, g_eproj_left_first = -1, g_eproj_far_frames;
 static int g_enemy_margin_frames;
 
+static char g_scan_label[48];   // WIDE_SCAN: set for the frame to measure (rooms mode)
+
 static void TestWide(const char *label) {
   int ml, mr, hud_x, bg2_dx;   // this frame's margins, leaning off room edges (SmWide)
   SmWide_Margins(&ml, &mr, &hud_x, &bg2_dx);
@@ -411,6 +413,39 @@ static void TestWide(const char *label) {
       }
     fclose(f);
     printf("%s -> %s\n", label, name);
+  }
+  // WIDE_SCAN: on a scan position's last frame (g_scan_label set), how much of what WIDE adds (the side margins and the
+  // extra rows) is plain black, against the game's own view; a frame over 2% black there is written at half size.
+  if (g_scan_label[0]) {
+    long mb = 0, mn = 0, cb = 0, cn = 0, tb = 0, tn = 0;
+    for (int y = 0; y < rows; y++)
+      for (int x = 0; x < w; x++) {
+        const uint8_t *p = &g_w[y * pitch + x * 4];
+        const bool black = p[0] < 6 && p[1] < 6 && p[2] < 6;
+        const int vy = y - ey;
+        if (vy < 0 || vy >= kGpuRows) tb += black, tn++;
+        else if (x < ml || x >= ml + 256) mb += black, mn++;
+        else if (vy >= 32) cb += black, cn++;   // below the HUD's rows
+      }
+    const double fm = mn ? 100.0 * mb / mn : 0, ft = tn ? 100.0 * tb / tn : 0, fc = cn ? 100.0 * cb / cn : 0;
+    char name[64] = "";
+    if (fm > 2 || ft > 2 || getenv("SCAN_SAVE_ALL")) {
+      snprintf(name, sizeof(name), "scan-%s.ppm", g_scan_label);
+      FILE *f = fopen(name, "wb");
+      if (f) {
+        fprintf(f, "P6\n%d %d\n255\n", w / 2, rows / 2);
+        for (int y = 0; y < rows / 2 * 2; y += 2)
+          for (int x = 0; x < w / 2 * 2; x += 2) {
+            const uint8_t *p = &g_w[y * pitch + x * 4];
+            const uint8_t rgb[3] = { p[2], p[1], p[0] };
+            fwrite(rgb, 1, 3, f);
+          }
+        fclose(f);
+      }
+    }
+    printf("SCAN %s cam %d,%d margins %d/%d rows %d/%d black: margins %.1f%% rows %.1f%% view %.1f%% %s\n", g_scan_label,
+           layer1_x_pos, layer1_y_pos, ml, mr, et, eb, fm, ft, fc, name);
+    g_scan_label[0] = 0;
   }
   // Last: the second build reuses the sprite atlas g_frame points into.
   if (getenv("WIDE_TOPCHECK")) {   // top rows (extra rows + HUD) with the 9-bit decode instead
@@ -1132,6 +1167,11 @@ int main(int argc, char **argv) {
   RtlSaveLoad(kSaveLoad_Save, 7);
   for (int r = 0; r < n; r++) {
     if (only && rooms[r].header != only) continue;
+    if (getenv("WIDE_SCAN") && getenv("SCAN_ROOMS")) {   // SCAN_ROOMS: below, at WIDE_SCAN
+      char id[8];
+      snprintf(id, sizeof(id), "%04X", rooms[r].header);
+      if (!strstr(getenv("SCAN_ROOMS"), id)) continue;
+    }
     if (SmWarp_DoorCount(&rooms[r]) == 0) continue;
     if (!getenv("MUSIC_CHAIN")) {   // MUSIC_CHAIN: warp from wherever the last warp left
       RtlSaveLoad(kSaveLoad_Load, 7);
@@ -1188,6 +1228,55 @@ int main(int argc, char **argv) {
                music_queue_delay[3], music_queue_delay[4], music_queue_delay[5], music_queue_delay[6],
                music_queue_delay[7], music_queue_read_pos);
       }
+      continue;
+    }
+    // WIDE_SCAN=1 (with WIDE): the room seen from a camera at the top-left of every screen the camera may enter (scroll
+    // not red, as it is on arrival) and from the middle between screens, each a warp there and 3 frames; SCAN lines with
+    // how much of the margins and extra rows is black (TestWide). SCAN_PART=i/n: only every n-th room from the i-th.
+    // SCAN_ROOMS=9A44,A471: only those rooms. SCAN_SAVE_ALL=1: a picture of every position, not only the black ones.
+    if (getenv("WIDE_SCAN")) {
+      static int room_no = -1;
+      room_no++;
+      int part = 0, parts = 1;
+      if (getenv("SCAN_PART")) sscanf(getenv("SCAN_PART"), "%d/%d", &part, &parts);
+      if (room_no % parts != part) continue;
+      const int sw = room_width_in_scrolls, sh = room_height_in_scrolls;
+      uint8 sc[64];
+      for (int i = 0; i < 64; i++) sc[i] = i < sw * sh ? scrolls[i] : 0;
+      int pos = 0;
+      for (int sy = 0; sy < sh * 2 - 1; sy++)
+        for (int sx = 0; sx < sw * 2 - 1; sx++) {
+          // a whole screen (even) or halfway to the next (odd): both screens it spans open
+          const int ax = sx / 2, bx = (sx + 1) / 2, ay = sy / 2, by = (sy + 1) / 2;
+          if (!sc[ay * sw + ax] || !sc[ay * sw + bx] || !sc[by * sw + ax] || !sc[by * sw + bx]) continue;
+          const int cx = sx * 128, cy = sy * 128 + (sh == 1 ? 16 : 0);
+          RtlSaveLoad(kSaveLoad_Load, 7);
+          GpuPpu_Invalidate();
+          for (int k = 0; k < 3; k++) { g_snes->disableRender = true; RtlRunFrame(0); }
+          if (SmWarp_ToRoom(&rooms[r], door) != kWarp_Ok) continue;
+          g_rtl_warp_load.warp_screen_x = (uint16)cx, g_rtl_warp_load.warp_screen_y = (uint16)cy;
+          g_rtl_warp_load.warp_samus_x = (uint16)(cx + 128), g_rtl_warp_load.warp_samus_y = (uint16)(cy + 120);
+          for (int k = 0; k < 400 && !(game_state == 8 && room_ptr == rooms[r].header); k++) {
+            samus_health = 99;
+            g_snes->disableRender = true;
+            RtlRunFrame(0);
+            SmWarp_AfterFrame();
+          }
+          for (int i = 0; i < sw * sh && i < 50; i++) scrolls[i] = sc[i];
+          for (int k = 0; k < 3; k++) {
+            samus_health = 99;
+            if (k == 2) snprintf(g_scan_label, sizeof(g_scan_label), "%04X-%02d", rooms[r].header, pos);
+            char label[64];
+            snprintf(label, sizeof(label), "scan %04X pos %d", rooms[r].header, pos);
+            TestFrame(label, false);
+            SmWarp_AfterFrame();
+          }
+          g_scan_label[0] = 0;
+          pos++;
+        }
+      printf("SCANNED %04X %dx%d scrolls", rooms[r].header, sw, sh);
+      for (int i = 0; i < sw * sh && i < 64; i++) printf("%s%d", i % sw ? "" : " ", sc[i]);
+      printf(" positions %d\n", pos);
       continue;
     }
     // FIREFLEA_DARK=n: only fireflea rooms (fx type 0x24), darkness forced to level n.
@@ -1375,7 +1464,7 @@ int main(int argc, char **argv) {
         for (int y = by; y < by + bh; y++) {
           printf("  %d:", y);
           for (int x = bx; x < bx + bw; x++)
-            printf(" %x/%02x", level_data[y * room_width_in_blocks + x] >> 12, BTS[y * room_width_in_blocks + x]);
+            printf(" %04x/%02x", level_data[y * room_width_in_blocks + x], BTS[y * room_width_in_blocks + x]);
           printf("\n");
         }
     }

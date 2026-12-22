@@ -181,6 +181,112 @@ static void PutBlock(Ppu *ppu, uint16_t base, int vx, int vy, uint16_t block) {
 // room shakes add to the BG scroll registers after the game has placed its columns: mapping
 // by the shaken scroll put blocks one column off whenever the shake crossed a block edge,
 // and they showed once the camera brought those columns into view; Ceres escape).
+static int ClampInt(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// ---- What the margins show where the room has nothing -------------------------------------------------------------
+// A room's level is a rectangle of screens, and some of them are not room: red, so the camera never goes there, and
+// the filler block repeated (ScreenIsRoom); the original never shows them. Neither is anything beyond the level's
+// edges. WIDE shows them in the margins: black before (the owner disliked it, 2026-12-22), now the room's edge goes on
+// into them: beyond the level its last column or row repeated (its corner block in a corner), and in a screen that is
+// not room the edge column of the nearest room screen beside it. Only in the picture,
+// and only what that edge already shows, so no hidden place is revealed. The Red Brinstar elevator's red side screens
+// (A322) are another place behind the wall, so they count as not room either.
+static bool ScreenUniform(int sx, int sy);
+static bool BottomRowsEmpty(int sx);
+static bool RowsEmpty(int sx, int y0);
+static struct { uint16 room; uint8 sc[50]; int w, h; int8 to[64]; bool bottom_hidden[64], top_hidden[64]; } g_used;   // to: the room screen for each
+
+// Red screens are often rooms the camera may not enter yet (a shaft's side, 92FD): those are room, and showing them is
+// the point. Not room: a red screen of the see-through filler block (block number 0x3FF) repeated, which shows only
+// the background or black (A471's right column, B585's), CF80's screen of "X" blocks, and A322's red side screens.
+// A red screen of another block repeated is plain rock or sky and stays (948C's left, the Landing Site's cave: black
+// there was what the owner saw, 2026-12-21).
+static bool ScreenIsRoom(int sx, int sy) {
+  if (scrolls[sy * room_width_in_scrolls + sx] != 0) return true;
+  if (room_ptr == 0xA322) return false;
+  if (!ScreenUniform(sx, sy)) return true;
+  const uint16 block = level_data[sy * 16 * room_width_in_blocks + sx * 16];
+  return (block & 0x3FF) != 0x3FF && room_ptr != 0xCF80;
+}
+
+static void UsedScreensUpdate(void) {
+  const int w = room_width_in_scrolls, h = room_height_in_scrolls;
+  if (w <= 0 || h <= 0 || w * h > 64) return;
+  if (g_used.room == room_ptr && g_used.w == w && g_used.h == h && !memcmp(g_used.sc, scrolls, w * h < 50 ? w * h : 50))
+    return;
+  g_used.room = room_ptr, g_used.w = w, g_used.h = h;
+  memcpy(g_used.sc, scrolls, w * h < 50 ? w * h : 50);
+  bool room[64];
+  for (int i = 0; i < w * h; i++) room[i] = ScreenIsRoom(i % w, i / w);
+  for (int sx = 0; sx < w; sx++)
+    g_used.bottom_hidden[sx] = room_height_in_blocks > 2 && scrolls[(h - 1) * w + sx] == 1 && BottomRowsEmpty(sx),
+    g_used.top_hidden[sx] = room_height_in_blocks > 4 && RowsEmpty(sx, 0);
+  for (int i = 0; i < w * h; i++) {
+    g_used.to[i] = (int8)i;
+    if (room[i]) continue;
+    int best = -1, best_d = 1 << 30;
+    // The nearest room screen in the same screen row. Not one above or below: there a screen of the empty filler shows
+    // the background through it (the sky over 94FD's ocean), which the room's own top or bottom edge would cover.
+    for (int j = i / w * w; j < i / w * w + w; j++) {
+      if (!room[j]) continue;
+      const int d = abs(j % w - i % w);
+      if (d < best_d) best_d = d, best = j;
+    }
+    if (best >= 0) g_used.to[i] = (int8)best;
+  }
+}
+
+static bool BottomHidden(int sx) {
+  return g_used.room == room_ptr && sx >= 0 && sx < g_used.w && g_used.w <= 64 && g_used.bottom_hidden[sx];
+}
+
+// Those two rows are taken for beyond the room only where they hold one or two blocks (empty or filler): where the
+// level put more there (a floor's spikes going on, A2CE), they are shown as they are.
+static bool BottomRowsEmpty(int sx) { return RowsEmpty(sx, room_height_in_blocks - 2); }
+
+// The level's first two block rows, likewise: the camera stops at the top of the level, where the HUD covers the
+// view's first 32 rows. With the HUD on the bottom screen they would show, and where they hold nothing (an empty
+// black band over 9CB3's corridor) the row under them goes on instead.
+static bool TopHidden(int sx) {
+  return g_used.room == room_ptr && sx >= 0 && sx < g_used.w && g_used.w <= 64 && g_used.top_hidden[sx];
+}
+
+// Two block rows from y0 in screen column sx hold one or two different blocks.
+static bool RowsEmpty(int sx, int y0) {
+  const int w = room_width_in_blocks;
+  uint16 a = level_data[y0 * w + sx * 16], other = a;
+  for (int y = y0; y < y0 + 2; y++)
+    for (int x = sx * 16; x < sx * 16 + 16 && x < w; x++) {
+      const uint16 v = level_data[y * w + x];
+      if (v == a || v == other) continue;
+      if (other != a) return false;
+      other = v;
+    }
+  return true;
+}
+
+// The block of the level the margins show at (bx, by), which may be beyond the level or in a screen that is not room.
+static void RoomBlock(int *bx, int *by) {
+  // Under a blue bottom screen the level's last two block rows are never on screen in the original (the camera stops
+  // there with the HUD's 32 rows still covering the view's top; under green it goes 31 rows further:
+  // HandleAutoscrolling_Y): they count as beyond the room too, often left empty or unfinished.
+  const int w = room_width_in_blocks;
+  int x = ClampInt(*bx, 0, w - 1);
+  const int h = room_height_in_blocks - (BottomHidden(x >> 4) ? 2 : 0);
+  int y = ClampInt(*by, TopHidden(x >> 4) ? 2 : 0, h - 1);
+  const int sw = g_used.w;
+  if (g_used.room == room_ptr && sw > 0) {
+    const int s = (y >> 4) * sw + (x >> 4);
+    if (s >= 0 && s < g_used.w * g_used.h && g_used.to[s] != s) {
+      const int t = g_used.to[s], tx = t % sw * 16, ty = t / sw * 16;
+      const int top = ty + (ty == 0 && TopHidden(t % sw) ? 2 : 0);
+      const int bottom = ty + 15 - (ty + 16 >= room_height_in_blocks && BottomHidden(t % sw) ? 2 : 0);
+      x = ClampInt(*bx, tx, tx + 15), y = ClampInt(*by, top, bottom);
+    }
+  }
+  *bx = x, *by = y;
+}
+
 static void FillLayer(Ppu *ppu, const uint16 *data, uint8 sc, uint16 hofs, uint16 vofs, uint16 base_h,
                       uint16 base_v, uint16 lx, uint16 ly, bool all_columns) {
   if (!(sc & 1)) return;   // not a 64-column tilemap: not the layout the game streams
@@ -194,16 +300,15 @@ static void FillLayer(Ppu *ppu, const uint16 *data, uint8 sc, uint16 hofs, uint1
   const int fx = (base_h & 15) + (int16)(hofs - base_h), fy = (base_v & 15) + (int16)(vofs - base_v);
   const int k0 = FloorDiv16(fx - g_left), k1 = FloorDiv16(fx + 255 + g_right);
   const int j0 = FloorDiv16(fy + 1 - g_top), j1 = FloorDiv16(fy + 224 + g_bottom);
+  (void)h;
   for (int k = k0; k <= k1; k++) {
-    const int bx = lx0 + k;
-    if (bx < 0 || bx >= w) continue;
     const bool game_column = !all_columns && k >= 0 && k <= 16;
     for (int j = j0; j <= j1; j++) {
       // The game keeps rows 1..14 of its 17 columns (row 15 too, but the view's extra
       // rows below can need that tilemap row for row -1).
       if (game_column && j >= 1 && j <= 14) continue;
-      const int by = ly0 + j;
-      if (by < 0 || by >= h) continue;
+      int bx = lx0 + k, by = ly0 + j;
+      RoomBlock(&bx, &by);   // beyond the room or where it has nothing: the nearest room's edge goes on
       PutBlock(ppu, base, vx0 + k, vy0 + j, data[by * w + bx]);
     }
   }
@@ -688,6 +793,8 @@ static void BeforePpuDraw(void) {
   lean = lean > 0 ? 0 : lean < -2 * g_margin_x ? -2 * g_margin_x : lean;
   g_lean_ok = true, g_lean_room = room_ptr;
   SetLean(lean);
+  // Not leaning off the level's hidden bottom rows (RoomBlock fills them): the extra rows above the view take the
+  // HUD lines' registers, where the room is not drawn, so more of them there would be black.
   SetLeanY(LeanY(g_room_still[1], g_room_still[3]));
   Bg2Shift();
   PublishView();
@@ -695,6 +802,7 @@ static void BeforePpuDraw(void) {
   // (a black column behind Samus in C98E, a BG2 pillar drawn ahead of her), so the fill owns them all,
   // but for the typewriter text's words.
   TypewriterSync();
+  UsedScreensUpdate();
   FillLayer(ppu, level_data, reg_BG1SC, reg_BG1HOFS, reg_BG1VOFS, bg1_x_offset + layer1_x_pos,
             bg1_y_offset + layer1_y_pos, layer1_x_pos, layer1_y_pos, true);
   // BG2 from the level's background data, when the game streams it like BG1 (otherwise it
@@ -872,21 +980,11 @@ static bool ScreenUniform(int sx, int sy) {
   return true;
 }
 
-// Whether the margins may show screen (sx, sy) of the room: inside it, and either its
-// scroll is not red (scrolls[], 0 = red) or it is real room. Red screens are often rooms
-// the camera may not enter yet (a shaft's side, 92FD) and showing them is the point;
-// masking every red screen made those appear only once the game turned them blue.
-// Rooms whose red screens are another place behind a wall, never seen from here in the original: the Red Brinstar
-// elevator's room (A322) has the blue part of its right column beside the shaft (owner's console state, 2026-12-21).
-static bool RedHidden(void) { return room_ptr == 0xA322; }
-// A red screen of one block repeated is plain rock or sky, shown like the rest (black there was what the owner saw
-// beside the Landing Site's cave and in the Crateria Kihunter room, 948C: console states, 2026-12-21), but for
-// unfinished filler: CF80's screen of "X" blocks behind a door.
-static bool FillerHidden(int sx, int sy) { return room_ptr == 0xCF80 && ScreenUniform(sx, sy); }
-
+// The screens the lean keeps the view on: room ones (ScreenIsRoom). What the margins show beyond them is the nearest
+// room screen's edge going on (RoomBlock), so nothing is masked any more once the margins are filled.
 static bool ScreenShown(int sx, int sy) {
   if (sx < 0 || sy < 0 || sx >= room_width_in_scrolls || sy >= room_height_in_scrolls) return false;
-  return scrolls[sy * room_width_in_scrolls + sx] != 0 || (!RedHidden() && !FillerHidden(sx, sy));
+  return ScreenIsRoom(sx, sy);
 }
 
 // A mode 7 room's lines below the HUD that are mode 1 (Ceres Ridley's getaway: the floor
@@ -932,19 +1030,7 @@ void SmWide_AddMasks(GpuFrame *f, const PpuLineCapture *cap) {
       GpuPpu_AddMask(f, c0, r0, c1 - c0, r1 - r0);
       continue;
     }
-    // The parts outside the room or in a red scroll screen made of one block (filler).
-    // Screen column c shows level x c - g_room[0]; row r level y r - g_room[1].
-    for (int sx = FloorDiv256(c0 - g_room[0]); sx <= FloorDiv256(c1 - 1 - g_room[0]); sx++) {
-      for (int sy = FloorDiv256(r0 - g_room[1]); sy <= FloorDiv256(r1 - 1 - g_room[1]); sy++) {
-        if (ScreenShown(sx, sy)) continue;
-        int x0 = g_room[0] + sx * 256, x1 = x0 + 256, y0 = g_room[1] + sy * 256, y1 = y0 + 256;
-        if (x0 < c0) x0 = c0;
-        if (x1 > c1) x1 = c1;
-        if (y0 < r0) y0 = r0;
-        if (y1 > r1) y1 = r1;
-        GpuPpu_AddMask(f, x0, y0, x1 - x0, y1 - y0);
-      }
-    }
+    // Filled: beyond the room and where it has nothing, the nearest room edge goes on (RoomBlock): no mask.
   }
 }
 
