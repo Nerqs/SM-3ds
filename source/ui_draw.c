@@ -7,7 +7,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool UiDraw_Init(void) { return true; }   // the font is compiled in (ui_font.c)
+// GSP's VBlank0 event counts the top screen's vblanks (on GSP's event thread): a present that follows a swap only
+// waits when no vblank came since, instead of whenever the swap is under a refresh old (in the GPU path the frame
+// loop runs one swap per refresh, so that guess waited up to 16 ms on half the bottom screen's presents).
+static volatile u32 g_vblanks;
+static u32 g_vblanks_at_swap;
+static void VBlankEvent(void *unused) { (void)unused; g_vblanks++; }
+
+bool UiDraw_Init(void) {   // the font is compiled in (ui_font.c)
+  gspSetEventCallback(GSPGPU_EVENT_VBlank0, VBlankEvent, NULL, false);
+  return true;
+}
 
 // A swap takes effect at the next vblank; until then the buffer gfxGetFramebuffer hands
 // out is still being scanned out, and drawing into it shows as flashes and torn panels.
@@ -15,7 +25,7 @@ bool UiDraw_Init(void) { return true; }   // the font is compiled in (ui_font.c)
 // skipped frame that redraws the UI.
 static u64 g_swap_tick;   // 0 = the last swap has been shown
 
-void UiDraw_Swapped(void) { g_swap_tick = svcGetSystemTick(); }
+void UiDraw_Swapped(void) { g_swap_tick = svcGetSystemTick(), g_vblanks_at_swap = g_vblanks; }
 
 void UiDraw_VBlankSeen(void) { g_swap_tick = 0; }
 
@@ -23,6 +33,10 @@ static u64 g_wait_ticks;   // spent blocked in UiDraw_WaitSwapShown since the la
 
 void UiDraw_WaitSwapShown(void) {
   if (!g_swap_tick) return;
+  if (g_vblanks != g_vblanks_at_swap) {   // the swap has been shown
+    g_swap_tick = 0;
+    return;
+  }
   // Some vblank has certainly happened if a whole refresh (59.8 Hz) has passed.
   if (svcGetSystemTick() - g_swap_tick < SYSCLOCK_ARM11 / 59) {
     const u64 t0 = svcGetSystemTick();
@@ -115,6 +129,11 @@ static int g_clip_x0, g_clip_x1 = 1 << 30;
 void UiClipY(int y0, int y1) { g_clip_y0 = y0, g_clip_y1 = y1; }
 void UiClipX(int x0, int x1) { g_clip_x0 = x0, g_clip_x1 = x1; }
 void UiNoClip(void) { UiClipY(0, 1 << 30), UiClipX(0, 1 << 30); }
+
+void UiClipBounds(Surface s, int *left, int *top, int *right, int *bottom) {
+  *top = g_clip_y0 > 0 ? g_clip_y0 : 0, *bottom = g_clip_y1 < s.h ? g_clip_y1 : s.h;
+  *left = g_clip_x0 > 0 ? g_clip_x0 : 0, *right = g_clip_x1 < s.w ? g_clip_x1 : s.w;
+}
 
 void UiFillRect(Surface s, int x, int y, int w, int h, uint32_t c) {
   const int top = g_clip_y0 > 0 ? g_clip_y0 : 0, bottom = g_clip_y1 < s.h ? g_clip_y1 : s.h;

@@ -116,6 +116,9 @@ void BottomUi_TouchUp(void);
 // Call once per frame after the top screen has been drawn and before
 // gfxSwapBuffers.
 // Returns true if it drew this frame, i.e. the bottom screen needs a swap.
+// The map page's redraws since the last call: the worst of the view-only ones (ms), how many of those, how many whole.
+// parts_ms: the worst cell scan, grid, tiles, and sprites / item marks / doors of the view redraws.
+void BottomUi_TakeMapTimes(float *view_worst_ms, float parts_ms[4], int *views, int *fulls);
 bool BottomUi_Frame(const UiPerf *perf);
 // After BottomUi_Frame asked for a present: true when only *r changed (convert and present just that).
 bool BottomUi_PresentRect(Rect *r);

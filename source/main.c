@@ -791,8 +791,13 @@ static void LogPeriodic(const UiPerf *p) {
             "their buffer %d, late starts %d, underruns %d",
             p->audio_ms, p->audio_part_ms[2], p->audio_part_ms[1], p->audio_part_ms[0], g_cb_count, g_cb_max_ms,
             g_cb_slow, g_cb_gaps, g_audio_underruns);
-  Debug_Log("bottom screen: worst draw %.1f, present %.1f (vblank wait %.1f) ms | %d frames presented, %d over 8 ms",
-            g_ui_worst_ms, g_pres_worst_ms, g_pres_wait_worst_ms, g_ui_redraws, g_ui_slow_frames);
+  float map_view_ms, map_parts[4];
+  int map_views, map_fulls;
+  BottomUi_TakeMapTimes(&map_view_ms, map_parts, &map_views, &map_fulls);
+  Debug_Log("bottom screen: worst draw %.1f, present %.1f (vblank wait %.1f) ms | %d frames presented, %d over 8 ms | "
+            "map: %d view redraws (worst %.1f ms: scan %.1f grid %.1f tiles %.1f marks %.1f), %d whole",
+            g_ui_worst_ms, g_pres_worst_ms, g_pres_wait_worst_ms, g_ui_redraws, g_ui_slow_frames, map_views, map_view_ms,
+            map_parts[0], map_parts[1], map_parts[2], map_parts[3], map_fulls);
   g_ui_worst_ms = g_pres_worst_ms = g_pres_wait_worst_ms = 0;
   g_ui_slow_frames = g_ui_redraws = 0;
   g_audio_underruns = 0;

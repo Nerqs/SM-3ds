@@ -75,6 +75,8 @@ void UiClipY(int y0, int y1);
 // The same for the columns x0..x1-1, but only for rectangles (UiFillRect and what is made of them), not text.
 void UiClipX(int x0, int x1);
 void UiNoClip(void);
+// The area UiFillRect draws in now: the clip, within the surface (right and bottom exclusive).
+void UiClipBounds(Surface s, int *left, int *top, int *right, int *bottom);
 void UiFillRect(Surface s, int x, int y, int w, int h, uint32_t c);
 void UiFrameRect(Surface s, int x, int y, int w, int h, uint32_t c);   // 1 px outline
 void UiDrawText(Surface s, int x, int y, int scale, uint32_t c, const char *str);

@@ -572,14 +572,44 @@ static void MapTouchUp(void) {
 
 // One map cell as the game draws it (its 8x8 pause-map tile) at MAP_CELL px (8 or more), each source pixel a block.
 // Transparent pixels let the grid through.
+// The tiles come from the ROM, so each one is decoded once (by its tile word: number, palette, flips) and kept as
+// colours; a cell is then written straight into the surface (a block per source pixel, the clip applied once). At
+// 268 MHz the decode and a UiFillRect per pixel were most of a map redraw.
+typedef struct { uint16_t tile; bool valid; uint32_t rgb[64]; } MapTileCache;
+static MapTileCache g_map_tiles[128];
+
+static const MapTileCache *MapTileColours(uint16_t tile) {
+  MapTileCache *e = &g_map_tiles[(tile ^ tile >> 7 ^ tile >> 10) & 127];
+  if (!e->valid || e->tile != tile) {
+    uint16_t px[64];
+    SmMap_TilePixels(tile, px);
+    for (int i = 0; i < 64; i++) {
+      const uint16_t c = px[i];
+      e->rgb[i] = c ? RGB((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3) : 0;   // 0: transparent (RGB has alpha)
+    }
+    e->tile = tile, e->valid = true;
+  }
+  return e;
+}
+
 static void DrawMapTile(Surface s, int x, int y, uint16_t tile) {
-  uint16_t px[64];
-  SmMap_TilePixels(tile, px);
+  const MapTileCache *t = MapTileColours(tile);
   const int k = MAP_CELL / 8;
-  for (int sy = 0; sy < 8; sy++) {
-    for (int sx = 0; sx < 8; sx++) {
-      const uint16_t c = px[sy * 8 + sx];
-      if (c) UiFillRect(s, x + sx * k, y + sy * k, k, k, RGB((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3));
+  int left, top, right, bottom;
+  UiClipBounds(s, &left, &top, &right, &bottom);
+  for (int sx = 0; sx < 8; sx++) {
+    for (int dx = 0; dx < k; dx++) {
+      const int xx = x + sx * k + dx;
+      if (xx < left || xx >= right) continue;
+      uint32_t *col = s.px + xx * s.h + (s.h - 1);
+      for (int sy = 0; sy < 8; sy++) {
+        const uint32_t c = t->rgb[sy * 8 + sx];
+        if (!c) continue;
+        for (int dy = 0; dy < k; dy++) {
+          const int yy = y + sy * k + dy;
+          if (yy >= top && yy < bottom) col[-yy] = c;
+        }
+      }
     }
   }
 }
@@ -1011,7 +1041,15 @@ static void MapFadeBlend(Surface s, uint32_t frames) {
   }
 }
 
+// The map's view alone (MapViewRedraw): the canvas inside the frame, with no frame, title or item count around it.
+static bool g_map_view_only;
+static void PartAdd(Rect r);
+// The parts of the last DrawMap, in ticks: the cell scan, the grid, the tiles, the sprites / item marks / doors.
+static u64 g_map_part_ticks[4];
+
 static void DrawMap(Surface s, const UiPerf *p) {
+  u64 tp = svcGetSystemTick();
+#define MAP_PART(i) do { const u64 tn = svcGetSystemTick(); g_map_part_ticks[i] = tn - tp; tp = tn; } while (0)
   const int area = ShownMapArea();
   // SPOILERS on: the whole area, the rooms not visited as a map station shows them. Only drawn so: the game's map
   // data is not touched, and switching SPOILERS off brings back what was explored.
@@ -1043,8 +1081,10 @@ static void DrawMap(Surface s, const UiPerf *p) {
     if (g_map_fade.asked) MapFadeKeepOld(s, p);
   }
 
-  DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
+  if (!g_map_view_only) DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
+  MAP_PART(0);
   DrawMapGrid(s, g_scroll_x, g_scroll_y);
+  MAP_PART(1);
   UiClipX(MAP_X0, MAP_X1), UiClipY(MAP_Y0, MAP_VIEW_Y1);
   for (int row = min_r; row <= max_r; row++) {
     const int y = MapPxY(row);
@@ -1061,6 +1101,7 @@ static void DrawMap(Surface s, const UiPerf *p) {
 
   // The sprites the game puts over the pause map. The list is in the game's order, where an
   // earlier one is on top, so draw it backwards.
+  MAP_PART(2);
   SmMapIcon icons[kSmMapMaxIcons];
   const int icon_count = SmMap_Icons(area, icons, kSmMapMaxIcons);
   for (int i = icon_count - 1; i >= 0; i--) DrawMapSprite(s, &icons[i]);
@@ -1083,6 +1124,9 @@ static void DrawMap(Surface s, const UiPerf *p) {
   UiNoClip();
   MapFadeBlend(s, p->frames);
   if (samus_here) MarkInit(s, MapPxX(sc) + MAP_CELL / 2, MapPxY(sr) + MAP_CELL / 2, (p->frames / 15) & 1);
+  MAP_PART(3);
+#undef MAP_PART
+  if (g_map_view_only) return;
 
   {   // the items taken, on the frame's bottom edge
     int all[kSmPickupKinds], got[kSmPickupKinds], sum_all = 0, sum_got = 0;
@@ -5155,6 +5199,49 @@ static uint32_t LiveKey(void) {
   return h;
 }
 
+// What the map page shows around its view: the area (its name, the item count) and what is known of it. When only
+// Samus's square or room changed, the view alone is redrawn and presented (MapViewRedraw), not the whole screen.
+static uint32_t g_map_page_key_drawn;
+static uint32_t MapPageKey(void) {
+  const int area = ShownMapArea();
+  int all[kSmPickupKinds], got[kSmPickupKinds], sum = 0;
+  SmMap_PickupCounts(area, all, got);
+  for (int k = 0; k < kSmPickupKinds; k++) sum = sum * 31 + got[k];
+  return (uint32_t)area * 2654435761u ^ SmMap_AreaKey(area) ^ (uint32_t)sum * 40503u ^ (uint32_t)g_map_zoom << 28 ^
+         (uint32_t)g_show_spoilers << 27 ^ (uint32_t)MAP_X1 << 16;
+}
+
+static bool MapViewRedrawOk(void) {
+  return g_tab == TAB_MAP && GamePage() && LiveOk() && !g_start_paused && !g_toast[0] && !g_map_fade.old &&
+         !g_map_fade.asked && !FtpServer_InstallOnly() && MapPageKey() == g_map_page_key_drawn;
+}
+
+// Worst time of each part of a map view redraw since the last stats line (BottomUi_TakeMapTimes).
+static float g_map_view_worst_ms, g_map_part_worst_ms[4];
+static int g_map_view_count, g_map_full_count;
+
+static void MapViewRedraw(const UiPerf *p) {
+  const u64 t0 = svcGetSystemTick();
+  Surface s = UiDraw_Screen(GFX_BOTTOM);
+  g_map_view_only = true;
+  DrawMap(s, p);
+  g_map_view_only = false;
+  PartAdd((Rect){ MAP_X0, MAP_Y0, MAP_W, MAP_H });
+  const float ms = (float)((double)(svcGetSystemTick() - t0) * 1000.0 / SYSCLOCK_ARM11);
+  if (ms > g_map_view_worst_ms) g_map_view_worst_ms = ms;
+  for (int i = 0; i < 4; i++) {
+    const float part = (float)((double)g_map_part_ticks[i] * 1000.0 / SYSCLOCK_ARM11);
+    if (part > g_map_part_worst_ms[i]) g_map_part_worst_ms[i] = part;
+  }
+  g_map_view_count++;
+}
+
+void BottomUi_TakeMapTimes(float *view_worst_ms, float parts_ms[4], int *views, int *fulls) {
+  *view_worst_ms = g_map_view_worst_ms, *views = g_map_view_count, *fulls = g_map_full_count;
+  for (int i = 0; i < 4; i++) parts_ms[i] = g_map_part_worst_ms[i], g_map_part_worst_ms[i] = 0;
+  g_map_view_worst_ms = 0, g_map_view_count = g_map_full_count = 0;
+}
+
 static void PartAdd(Rect r) {
   if (g_part) {
     const int x1 = g_part_rect.x + g_part_rect.w > r.x + r.w ? g_part_rect.x + g_part_rect.w : r.x + r.w;
@@ -5292,7 +5379,8 @@ bool BottomUi_Frame(const UiPerf *p) {
   if (UiIsLive()) {
     if (LiveOk()) {
       const uint32_t key = LiveKey();
-      if (key != g_live_key) g_live_key = key, g_dirty = 2, why = "tab values changed";
+      if (key != g_live_key && g_dirty < 2 && MapViewRedrawOk()) MapViewRedraw(p), g_live_key = key;
+      else if (key != g_live_key) g_live_key = key, g_dirty = 2, why = "tab values changed";
     } else if (p->frames - g_last_redraw >= REFRESH_FRAMES) {
       g_last_redraw = p->frames;
       g_dirty = 2;
@@ -5325,7 +5413,10 @@ bool BottomUi_Frame(const UiPerf *p) {
   g_present_part = false;
   // A change needs two frames (the screen is double buffered): the first draws it, the second
   // only presents the same picture to the other buffer.
-  if (g_dirty == 2) DrawBottom(p), g_live_key = LiveOk() ? LiveKey() : 0;
+  if (g_dirty == 2) {
+    DrawBottom(p), g_live_key = LiveOk() ? LiveKey() : 0;
+    if (g_tab == TAB_MAP && GamePage()) g_map_page_key_drawn = MapPageKey(), g_map_full_count++;
+  }
   if (LiveOk()) LiveUpdate(p);
   TabBlinkUpdate();
   if (g_dirty > 0) {

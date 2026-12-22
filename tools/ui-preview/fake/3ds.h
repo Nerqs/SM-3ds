@@ -12,6 +12,9 @@ void gfxScreenSwapBuffers(gfxScreen_t screen, bool hasStereo);
 u64 osGetTime(void);
 u64 svcGetSystemTick(void);
 void gspWaitForVBlank(void);
+typedef void (*ThreadFunc)(void *);
+typedef enum { GSPGPU_EVENT_VBlank0 = 2 } GSPGPU_Event;
+static inline void gspSetEventCallback(GSPGPU_Event id, ThreadFunc cb, void *data, bool one_shot) { (void)id; (void)cb; (void)data; (void)one_shot; }
 #define SYSCLOCK_ARM11 268111856
 size_t linearSpaceFree(void);
 int APT_CheckNew3DS(bool *out);
