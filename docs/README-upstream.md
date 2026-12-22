@@ -1,6 +1,7 @@
 # sm-3ds
 
-![Super Metroid 3DS Widescreen Gameplay](../screenshots/gameplay_wide.png)
+> This is tinaut1986's README, kept for reference. Its screenshots showed the upstream bottom screen and were removed
+> from this fork; see them at <https://github.com/tinaut1986/sm-3ds>.
 
 A native Nintendo 3DS port of **Super Metroid**, built on
 [snesrev's C reimplementation](https://github.com/snesrev/sm) and
@@ -29,30 +30,6 @@ Features **full stereoscopic 3D with per-layer depth** and **widescreen gameplay
 - **Self-Updater:** Check and install the latest updates directly from the console (MENU -> GENERAL -> UPDATES), complete with version notes. Both the installed CIA and the Homebrew Launcher `.3dsx` update themselves.
 - **Multilingual Support:** English, Spanish, Catalan, French, Portuguese, and Japanese. Custom translations can also be loaded from the SD card (`lang/` folder).
 - **Sound:** Authentic emulated SNES SPC700 sound chip playback.
-
----
-
-## Screenshots
-
-| Widescreen Gameplay (Top Screen) | Status & Item Equipment (Bottom Screen) |
-|:---:|:---:|
-| ![Gameplay Wide](../screenshots/gameplay_wide.png) | ![Status Tab](../screenshots/bottom_status.png) |
-
-| Interactive Map & Tracker | Collected Items Tracker (SPOILERS Mode) |
-|:---:|:---:|
-| ![Map Tab](../screenshots/bottom_map.png) | ![Items Tracker](../screenshots/bottom_items_tracker.png) |
-
-| Save States List | Save State Detail & Load Window |
-|:---:|:---:|
-| ![Save States](../screenshots/bottom_states.png) | ![Save State Load](../screenshots/bottom_state_load.png) |
-
-| RetroAchievements | Options & Display Settings |
-|:---:|:---:|
-| ![Achievements](../screenshots/bottom_achievements.png) | ![Options Tab](../screenshots/bottom_options.png) |
-
-| Status Touch Help Window | Controls Help Window |
-|:---:|:---:|
-| ![Status Help](../screenshots/bottom_status_help.png) | ![Controls Help](../screenshots/bottom_controls_help.png) |
 
 ---
 

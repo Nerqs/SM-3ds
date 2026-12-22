@@ -4,14 +4,14 @@
 #   The ROM is needed: the map tab and the room list read it.
 #   After the English shots, the player-facing tabs again in every UI language (ui_lang.c);
 #   exits non-zero if a translation's format conversions differ from the English ones.
-#   DEBUG_TOOLS=0 renders what a plain build shows (default 1, like build_3ds.sh).
+#   DEBUG_TOOLS=0 renders what a plain build shows (default 1, like build_3ds.sh); OLD3DS=1 the Old 3DS build.
 # Needs gcc and python3 + Pillow.
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${1:-/tmp/sm-ui-preview}
 [ -n "$SM_ROM" ] || { echo "set SM_ROM to the Super Metroid ROM" >&2; exit 1; }
 mkdir -p "$OUT"
-printf '#pragma once\n#define DEBUG_TOOLS %s\n' "${DEBUG_TOOLS:-1}" > "$OUT/build_config.h"
+printf '#pragma once\n#define DEBUG_TOOLS %s\n#define OLD3DS_BUILD %s\n#define UPDATE_REPO ""\n' "${DEBUG_TOOLS:-1}" "${OLD3DS:-0}" > "$OUT/build_config.h"
 S=$ROOT/sm
 SRCS=$(ls $S/src/*.c $S/src/snes/*.c | grep -v "/main.c\|opengl.c\|glsl_shader.c")
 gcc -O1 -fno-strict-aliasing -I"$OUT" -I"$ROOT/tools/ui-preview/fake" -I"$ROOT/source" -I"$S" \
