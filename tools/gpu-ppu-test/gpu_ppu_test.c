@@ -1490,7 +1490,7 @@ int main(int argc, char **argv) {
         }
     }
     // SCENERY_LIST=1: red scroll screens of one air block (type 0) beside a screen the camera shows whose touching
-    // row or column is mostly solid: where the margins or PIXEL PERFECT's extra rows show sky against rock, the
+    // row or column is mostly solid blocks of another tile: where the margins or PIXEL PERFECT's extra rows show sky against rock, the
     // places a draw-only scenery patch (sm_wide.c, kScenery) would help. Side: the shown neighbour's direction.
     if (getenv("SCENERY_LIST")) {
       const int sw = room_width_in_scrolls, sh = room_height_in_scrolls, w = room_width_in_blocks;
@@ -1510,11 +1510,14 @@ int main(int argc, char **argv) {
           for (int k = 0; k < 4; k++) {
             const int nx = sx + d[k][0], ny = sy + d[k][1];
             if (nx < 0 || ny < 0 || nx >= sw || ny >= sh || !scrolls[ny * sw + nx]) continue;
+            // Solid blocks along it drawn with another tile than the screen's own block: an "air" screen drawn with
+            // the wall's own tile (A6A1, B6EE, D16D: only the collision differs) looks like the wall and needs nothing.
             int solid = 0;
             for (int i = 0; i < 16; i++) {
               const int bx = k < 2 ? nx * 16 + i : nx * 16 + (k == 2 ? 15 : 0);
               const int by = k < 2 ? ny * 16 + (k == 0 ? 15 : 0) : ny * 16 + i;
-              solid += (level_data[by * w + bx] >> 12) != 0;
+              const uint16 v = level_data[by * w + bx];
+              solid += (v >> 12) != 0 && (v & 0x3ff) != (first & 0x3ff);
             }
             if (solid >= 8)
               printf("SCENERY room %04X screen %d,%d block %04x (%d air) shown %s, %d/16 solid along it\n", rooms[r].header,
