@@ -48,6 +48,10 @@ bool UiDraw_Init(void);
 
 // What the CPU draws a screen into: 32-bit pixels (0xRRGGBBAA), kept between frames.
 Surface UiDraw_Screen(gfxScreen_t screen);
+// The same surface, for code that only looks (or marks what it draws with UiDraw_BottomDrawn): it keeps
+// UiDraw_Present's shortcut of copying the last presented framebuffer.
+Surface UiDraw_ScreenPeek(gfxScreen_t screen);
+void UiDraw_BottomDrawn(void);
 
 // Converts that to the screen's real (24-bit) back buffer, to be done right before the
 // swap. If a swap is still waiting for its vblank, the "back" buffer is the one on screen,

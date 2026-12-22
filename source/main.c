@@ -744,6 +744,19 @@ void ExitStep(const char *what) {
 
 // Debug log, once a second: settings that changed, and every 5 s the timings and the
 // audio thread's health (see AudioCallback).
+// The bottom screen's cost, worst frame since the last stats line: drawing (BottomUi_Frame), presenting (the
+// conversion and the swap) and waiting for a vblank before it; and how many frames went over 8 ms in all three.
+static float g_ui_worst_ms, g_pres_worst_ms, g_pres_wait_worst_ms;
+static int g_ui_slow_frames, g_ui_redraws;
+
+static void NoteUiCost(float ui_ms, float pres_ms, float wait_ms) {
+  if (ui_ms > g_ui_worst_ms) g_ui_worst_ms = ui_ms;
+  if (pres_ms > g_pres_worst_ms) g_pres_worst_ms = pres_ms;
+  if (wait_ms > g_pres_wait_worst_ms) g_pres_wait_worst_ms = wait_ms;
+  if (ui_ms + pres_ms > 8.0f) g_ui_slow_frames++;
+  if (pres_ms > 0.0f) g_ui_redraws++;
+}
+
 static void LogPeriodic(const UiPerf *p) {
   static int seconds;
   static int last_speedup = -1, last_gpu = -1, last_audio = -1, last_paused = -1, last_wide = -1, last_pp = -1;
@@ -778,6 +791,10 @@ static void LogPeriodic(const UiPerf *p) {
             "their buffer %d, late starts %d, underruns %d",
             p->audio_ms, p->audio_part_ms[2], p->audio_part_ms[1], p->audio_part_ms[0], g_cb_count, g_cb_max_ms,
             g_cb_slow, g_cb_gaps, g_audio_underruns);
+  Debug_Log("bottom screen: worst draw %.1f, present %.1f (vblank wait %.1f) ms | %d frames presented, %d over 8 ms",
+            g_ui_worst_ms, g_pres_worst_ms, g_pres_wait_worst_ms, g_ui_redraws, g_ui_slow_frames);
+  g_ui_worst_ms = g_pres_worst_ms = g_pres_wait_worst_ms = 0;
+  g_ui_slow_frames = g_ui_redraws = 0;
   g_audio_underruns = 0;
   g_cb_count = g_cb_slow = g_cb_gaps = 0;
   g_cb_max_ms = 0;
@@ -1368,6 +1385,7 @@ int main(int argc, char** argv) {
     float work_ms = TicksToMs(now - frame_start);
     perf.frame_ms += (work_ms - perf.frame_ms) * 0.1f;
     px.ui_ms = TicksToMs(t_ui), px.present_ms = TicksToMs(t_pres), px.present_wait_ms = UiDraw_TakeWaitMs();
+    NoteUiCost(px.ui_ms, px.present_ms, px.present_wait_ms);
 #if DEBUG_TOOLS
     // A frame that took over 100 ms, with where the time went (at most 30 lines per run).
     static int slow_logged;

@@ -44,8 +44,33 @@ float UiDraw_TakeWaitMs(void) {
 // converts one to the real framebuffer when it is about to be swapped.
 static uint32_t g_shadow_top[400 * 240], g_shadow_bottom[320 * 240];
 
-Surface UiDraw_Screen(gfxScreen_t screen) {
+// The bottom screen is double buffered: a change is presented twice, once to each framebuffer. When nothing was
+// drawn into the shadow since the last full present, the second one copies the framebuffer that present wrote
+// instead of converting the whole shadow again (that conversion is ~4 ms at 268 MHz). Anything that may draw takes
+// the surface with UiDraw_Screen (or marks it with UiDraw_BottomDrawn), which forgets that copy.
+static bool g_bottom_clean;
+static uint8_t *g_bottom_last_fb;
+
+void UiDraw_BottomDrawn(void) { g_bottom_clean = false; }
+
+Surface UiDraw_ScreenPeek(gfxScreen_t screen) {
   return screen == GFX_TOP ? (Surface){ g_shadow_top, 400, 240 } : (Surface){ g_shadow_bottom, 320, 240 };
+}
+
+Surface UiDraw_Screen(gfxScreen_t screen) {
+  if (screen != GFX_TOP) g_bottom_clean = false;
+  return UiDraw_ScreenPeek(screen);
+}
+
+// 0xRRGGBBAA pixels to BGR8, four at a time as three words (the framebuffers are word aligned and n % 4 == 0).
+static void ConvertBgr8(uint8_t *dst8, const uint32_t *src, int n) {
+  uint32_t *dst = (uint32_t *)dst8;
+  for (int i = 0; i < n; i += 4, src += 4, dst += 3) {
+    const uint32_t a = src[0] >> 8, b = src[1] >> 8, c = src[2] >> 8, d = src[3] >> 8;   // 0x00RRGGBB
+    dst[0] = (a & 0xFFFFFF) | b << 24;
+    dst[1] = (b >> 8 & 0xFFFF) | c << 16;
+    dst[2] = (c >> 16 & 0xFF) | d << 8;
+  }
 }
 
 void UiDraw_Present(gfxScreen_t screen, bool both_eyes) {
@@ -53,12 +78,12 @@ void UiDraw_Present(gfxScreen_t screen, bool both_eyes) {
   const uint32_t *src = screen == GFX_TOP ? g_shadow_top : g_shadow_bottom;
   const int n = screen == GFX_TOP ? 400 * 240 : 320 * 240;
   uint8_t *dst = gfxGetFramebuffer(screen, GFX_LEFT, NULL, NULL);
-  for (int i = 0; i < n; i++) {   // column-major, origin bottom-left, in both
-    const uint32_t c = src[i];
-    dst[0] = (uint8_t)(c >> 8);    // B
-    dst[1] = (uint8_t)(c >> 16);   // G
-    dst[2] = (uint8_t)(c >> 24);   // R
-    dst += 3;
+  if (screen != GFX_TOP) {
+    if (g_bottom_clean && g_bottom_last_fb && g_bottom_last_fb != dst) memcpy(dst, g_bottom_last_fb, n * 3);
+    else ConvertBgr8(dst, src, n);   // column-major, origin bottom-left, in both
+    g_bottom_clean = true, g_bottom_last_fb = dst;
+  } else {
+    ConvertBgr8(dst, src, n);
   }
   if (both_eyes && screen == GFX_TOP)
     memcpy(gfxGetFramebuffer(GFX_TOP, GFX_RIGHT, NULL, NULL), gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL), n * 3);
@@ -66,7 +91,8 @@ void UiDraw_Present(gfxScreen_t screen, bool both_eyes) {
 
 void UiDraw_PresentRect(gfxScreen_t screen, Rect r) {
   UiDraw_WaitSwapShown();
-  const Surface s = UiDraw_Screen(screen);
+  const Surface s = UiDraw_ScreenPeek(screen);
+  if (screen != GFX_TOP) g_bottom_clean = false;   // one buffer gets the part: the other's copy is stale
   if (r.x < 0) r.w += r.x, r.x = 0;
   if (r.y < 0) r.h += r.y, r.y = 0;
   if (r.x + r.w > s.w) r.w = s.w - r.x;

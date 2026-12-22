@@ -47,6 +47,7 @@ UiOptions g_ui = {
   .auto_update = true,
   .update_beta = DEBUG_TOOLS != 0,   // pre-release builds follow the betas
   .new3ds_speedup = true,
+  .pixel_perfect = true,   // SCALED's uneven stretch (274/256, 240/224, nearest texels) reads as broken pixels
   // The whole HUD is on the bottom screen: none on the top one. Old 3DS build: on the top screen, as the original, so
   // the bottom screen is not redrawn whenever the energy or a count changes (~15 ms a redraw there, P2.7).
   .hud_auto_hide = OLD3DS_BUILD ? 0 : 2,
@@ -5164,6 +5165,7 @@ static void PartAdd(Rect r) {
   }
   g_part_rect = r;
   g_part = 2;
+  UiDraw_BottomDrawn();
 }
 
 // The low-energy blink and its start or end: the tab buttons alone. The unlock notice sits over them: they wait for it.
@@ -5178,7 +5180,7 @@ static void TabBlinkUpdate(void) {
 static void LiveUpdate(const UiPerf *p) {
   // The install-only FTP strip covers the bottom rows: a partial redraw would paint over it.
   if (FtpServer_InstallOnly()) return;
-  Surface s = UiDraw_Screen(GFX_BOTTOM);
+  Surface s = UiDraw_ScreenPeek(GFX_BOTTOM);   // what it draws goes through PartAdd
   if (TitlePage()) {   // only the eyes change
     if (g_modal == MODAL_NONE && g_face && g_face->ok && BlinkStep() != g_blink_drawn) {
       g_blink_drawn = BlinkStep();
