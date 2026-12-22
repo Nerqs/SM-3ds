@@ -1041,19 +1041,19 @@ static void MapFadeBlend(Surface s, uint32_t frames) {
   }
 }
 
-// The map's view alone (MapViewRedraw): the canvas inside the frame, with no frame, title or item count around it.
-static bool g_map_view_only;
 static void PartAdd(Rect r);
-// The parts of the last DrawMap, in ticks: the cell scan, the grid, the tiles, the sprites / item marks / doors.
-static u64 g_map_part_ticks[4];
 
-static void DrawMap(Surface s, const UiPerf *p) {
-  u64 tp = svcGetSystemTick();
-#define MAP_PART(i) do { const u64 tn = svcGetSystemTick(); g_map_part_ticks[i] = tn - tp; tp = tn; } while (0)
+// The map page's view, in steps that MapViewStep can also run one per frame: what is shown and where (MapPrep), the
+// grid, the cells, then the sprites, item marks and doors over them.
+typedef struct { int area; bool station; int min_c, max_c, min_r, max_r; bool samus_here; int sc, sr; } MapCtx;
+
+static void MapPrep(Surface s, const UiPerf *p, MapCtx *m) {
   const int area = ShownMapArea();
+  m->area = area;
   // SPOILERS on: the whole area, the rooms not visited as a map station shows them. Only drawn so: the game's map
   // data is not touched, and switching SPOILERS off brings back what was explored.
   const bool station = SmMap_HasMapStation(area) || g_show_spoilers;
+  m->station = station;
   int min_c = kSmMapCols, max_c = -1, min_r = kSmMapRows, max_r = -1;   // shown cells
   for (int row = 1; row < kSmMapRows; row++) {
     for (int col = 0; col < kSmMapCols; col++) {
@@ -1066,67 +1066,79 @@ static void DrawMap(Surface s, const UiPerf *p) {
       if (row > max_r) max_r = row;
     }
   }
+  m->min_c = min_c, m->max_c = max_c, m->min_r = min_r, m->max_r = max_r;
   if (max_c >= 0) g_map_shown.c0 = min_c, g_map_shown.c1 = max_c, g_map_shown.r0 = min_r, g_map_shown.r1 = max_r;
   else g_map_shown.c0 = g_map_shown.c1 = kSmMapCols / 2, g_map_shown.r0 = g_map_shown.r1 = kSmMapRows / 2;
 
   // The view sits on Samus when she is in this area, else on the middle of what the area shows, until it is moved.
-  int sa, sc, sr;
-  const bool samus_here = SmMap_SamusCell(&sa, &sc, &sr) && sa == area;
+  int sa;
+  m->samus_here = SmMap_SamusCell(&sa, &m->sc, &m->sr) && sa == area;
   if (!g_map_fade.drawing_old) {   // that one where the new map will be
     if (g_map_centre) {
-      if (samus_here) MapCentreOn(sc, sr);
+      if (m->samus_here) MapCentreOn(m->sc, m->sr);
       else MapCentreOn((g_map_shown.c0 + g_map_shown.c1) / 2, (g_map_shown.r0 + g_map_shown.r1) / 2);
     }
     MapClampScroll();
     if (g_map_fade.asked) MapFadeKeepOld(s, p);
   }
+}
 
-  if (!g_map_view_only) DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
-  MAP_PART(0);
-  DrawMapGrid(s, g_scroll_x, g_scroll_y);
-  MAP_PART(1);
+static void MapPaintCells(Surface s, const MapCtx *m) {
   UiClipX(MAP_X0, MAP_X1), UiClipY(MAP_Y0, MAP_VIEW_Y1);
-  for (int row = min_r; row <= max_r; row++) {
+  for (int row = m->min_r; row <= m->max_r; row++) {
     const int y = MapPxY(row);
     if (y + MAP_CELL <= MAP_Y0 || y >= MAP_VIEW_Y1) continue;
-    for (int col = min_c; col <= max_c; col++) {
+    for (int col = m->min_c; col <= m->max_c; col++) {
       const int x = MapPxX(col);
       if (x + MAP_CELL <= MAP_X0 || x >= MAP_X1) continue;
       bool exists, explored;
-      SmMap_Cell(area, col, row, &exists, &explored);
-      if (!exists || (!explored && !station)) continue;
-      DrawMapTile(s, x, y, SmMap_CellTile(area, col, row, explored));
+      SmMap_Cell(m->area, col, row, &exists, &explored);
+      if (!exists || (!explored && !m->station)) continue;
+      DrawMapTile(s, x, y, SmMap_CellTile(m->area, col, row, explored));
     }
   }
+  UiNoClip();
+}
 
+static void MapPaintOverlays(Surface s, const MapCtx *m) {
+  UiClipX(MAP_X0, MAP_X1), UiClipY(MAP_Y0, MAP_VIEW_Y1);
   // The sprites the game puts over the pause map. The list is in the game's order, where an
   // earlier one is on top, so draw it backwards.
-  MAP_PART(2);
   SmMapIcon icons[kSmMapMaxIcons];
-  const int icon_count = SmMap_Icons(area, icons, kSmMapMaxIcons);
+  const int icon_count = SmMap_Icons(m->area, icons, kSmMapMaxIcons);
   for (int i = icon_count - 1; i >= 0; i--) DrawMapSprite(s, &icons[i]);
-  DrawItemMarks(s, area, station);
-  DrawDoors(s, area, station);
+  DrawItemMarks(s, m->area, m->station);
+  DrawDoors(s, m->area, m->station);
 #if DEBUG_TOOLS
-  const SmRoom *picked = SelectedRoom(area);
+  const SmRoom *picked = SelectedRoom(m->area);
   if (picked) {   // the room picked for a warp, and the door the warp will use
     DrawRoomOutline(s, picked, MAP_COL_SELECT);
     SmWarpDoorMark door;
     if (SmWarp_DoorOnMap(picked, g_warp_door, &door)) DrawDoorMark(s, &door);
   }
 #endif
-  g_mark.valid = false;
   for (int dir = 0; dir < 4; dir++) {
     static const uint8_t kSprite[4] = { 5, 4, 6, 7 };
     const Rect r = MapArrowRect(dir);
     if (MapMore(dir)) DrawPauseSprite(s, r.x + r.w / 2, r.y + r.h / 2, kSprite[dir], 0x0600);
   }
   UiNoClip();
+}
+
+static void DrawMap(Surface s, const UiPerf *p) {
+  MapCtx m;
+  MapPrep(s, p, &m);
+  const int area = m.area;
+  DrawMapFrame(s, GameTextOr(TrArea(area), kSmAreaNames[area]), true);
+  DrawMapGrid(s, g_scroll_x, g_scroll_y);
+  MapPaintCells(s, &m);
+  g_mark.valid = false;
+  MapPaintOverlays(s, &m);
   MapFadeBlend(s, p->frames);
-  if (samus_here) MarkInit(s, MapPxX(sc) + MAP_CELL / 2, MapPxY(sr) + MAP_CELL / 2, (p->frames / 15) & 1);
-  MAP_PART(3);
-#undef MAP_PART
-  if (g_map_view_only) return;
+  if (m.samus_here) MarkInit(s, MapPxX(m.sc) + MAP_CELL / 2, MapPxY(m.sr) + MAP_CELL / 2, (p->frames / 15) & 1);
+#if DEBUG_TOOLS
+  const SmRoom *picked = SelectedRoom(area);
+#endif
 
   {   // the items taken, on the frame's bottom edge
     int all[kSmPickupKinds], got[kSmPickupKinds], sum_all = 0, sum_got = 0;
@@ -5212,33 +5224,52 @@ static uint32_t MapPageKey(void) {
 }
 
 static bool MapViewRedrawOk(void) {
+#if DEBUG_TOOLS
+  if (g_sel_col >= 0) return false;   // the picked room's line sits in the canvas
+#endif
   return g_tab == TAB_MAP && GamePage() && LiveOk() && !g_start_paused && !g_toast[0] && !g_map_fade.old &&
          !g_map_fade.asked && !FtpServer_InstallOnly() && MapPageKey() == g_map_page_key_drawn;
 }
 
-// Worst time of each part of a map view redraw since the last stats line (BottomUi_TakeMapTimes).
-static float g_map_view_worst_ms, g_map_part_worst_ms[4];
+// A view redraw, one step a frame (at 268 MHz the whole of it took ~10 ms on top of the game's frame): the steps paint
+// an off-screen copy of the screen, and the last one copies the canvas into the bottom screen, puts Samus's mark on
+// and presents that rectangle only. The marker so follows Samus 3 frames late. 0: none running.
+static struct { int step; MapCtx m; } g_map_view;
+static uint32_t g_map_off_px[SCREEN_W * SCREEN_H];
+static float g_map_view_worst_ms, g_map_step_worst_ms[4];
 static int g_map_view_count, g_map_full_count;
 
-static void MapViewRedraw(const UiPerf *p) {
+static void MapViewStep(const UiPerf *p) {
   const u64 t0 = svcGetSystemTick();
-  Surface s = UiDraw_Screen(GFX_BOTTOM);
-  g_map_view_only = true;
-  DrawMap(s, p);
-  g_map_view_only = false;
-  PartAdd((Rect){ MAP_X0, MAP_Y0, MAP_W, MAP_H });
-  const float ms = (float)((double)(svcGetSystemTick() - t0) * 1000.0 / SYSCLOCK_ARM11);
-  if (ms > g_map_view_worst_ms) g_map_view_worst_ms = ms;
-  for (int i = 0; i < 4; i++) {
-    const float part = (float)((double)g_map_part_ticks[i] * 1000.0 / SYSCLOCK_ARM11);
-    if (part > g_map_part_worst_ms[i]) g_map_part_worst_ms[i] = part;
+  const Surface off = { g_map_off_px, SCREEN_W, SCREEN_H };
+  const int step = g_map_view.step;
+  switch (step) {
+  case 1: MapPrep(off, p, &g_map_view.m), DrawMapGrid(off, g_scroll_x, g_scroll_y); break;
+  case 2: MapPaintCells(off, &g_map_view.m); break;
+  case 3: MapPaintOverlays(off, &g_map_view.m); break;
+  default: {
+    Surface s = UiDraw_Screen(GFX_BOTTOM);
+    for (int x = MAP_X0; x < MAP_X1; x++) {   // column-major, origin bottom-left: the canvas's rows are one run a column
+      const int i0 = x * SCREEN_H + (SCREEN_H - MAP_VIEW_Y1);
+      memcpy(s.px + i0, g_map_off_px + i0, MAP_H * sizeof(uint32_t));
+    }
+    g_mark.valid = false;
+    const MapCtx *m = &g_map_view.m;
+    if (m->samus_here) MarkInit(s, MapPxX(m->sc) + MAP_CELL / 2, MapPxY(m->sr) + MAP_CELL / 2, (p->frames / 15) & 1);
+    PartAdd((Rect){ MAP_X0, MAP_Y0, MAP_W, MAP_H });
+    g_map_view_count++;
+    break;
   }
-  g_map_view_count++;
+  }
+  const float ms = (float)((double)(svcGetSystemTick() - t0) * 1000.0 / SYSCLOCK_ARM11);
+  if (ms > g_map_step_worst_ms[step - 1]) g_map_step_worst_ms[step - 1] = ms;
+  if (ms > g_map_view_worst_ms) g_map_view_worst_ms = ms;
+  g_map_view.step = step == 4 ? 0 : step + 1;
 }
 
 void BottomUi_TakeMapTimes(float *view_worst_ms, float parts_ms[4], int *views, int *fulls) {
   *view_worst_ms = g_map_view_worst_ms, *views = g_map_view_count, *fulls = g_map_full_count;
-  for (int i = 0; i < 4; i++) parts_ms[i] = g_map_part_worst_ms[i], g_map_part_worst_ms[i] = 0;
+  for (int i = 0; i < 4; i++) parts_ms[i] = g_map_step_worst_ms[i], g_map_step_worst_ms[i] = 0;
   g_map_view_worst_ms = 0, g_map_view_count = g_map_full_count = 0;
 }
 
@@ -5379,7 +5410,7 @@ bool BottomUi_Frame(const UiPerf *p) {
   if (UiIsLive()) {
     if (LiveOk()) {
       const uint32_t key = LiveKey();
-      if (key != g_live_key && g_dirty < 2 && MapViewRedrawOk()) MapViewRedraw(p), g_live_key = key;
+      if (key != g_live_key && g_dirty < 2 && MapViewRedrawOk()) g_map_view.step = 1, g_live_key = key;
       else if (key != g_live_key) g_live_key = key, g_dirty = 2, why = "tab values changed";
     } else if (p->frames - g_last_redraw >= REFRESH_FRAMES) {
       g_last_redraw = p->frames;
@@ -5413,6 +5444,11 @@ bool BottomUi_Frame(const UiPerf *p) {
   g_present_part = false;
   // A change needs two frames (the screen is double buffered): the first draws it, the second
   // only presents the same picture to the other buffer.
+  if (g_map_view.step && (g_dirty == 2 || !MapViewRedrawOk())) {   // something else redraws the page: it carries the view
+    g_map_view.step = 0;
+    g_dirty = 2;
+  }
+  if (g_map_view.step) MapViewStep(p);
   if (g_dirty == 2) {
     DrawBottom(p), g_live_key = LiveOk() ? LiveKey() : 0;
     if (g_tab == TAB_MAP && GamePage()) g_map_page_key_drawn = MapPageKey(), g_map_full_count++;

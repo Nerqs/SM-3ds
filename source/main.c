@@ -794,8 +794,12 @@ static void LogPeriodic(const UiPerf *p) {
   float map_view_ms, map_parts[4];
   int map_views, map_fulls;
   BottomUi_TakeMapTimes(&map_view_ms, map_parts, &map_views, &map_fulls);
+  static u32 vblanks_seen;
+  const u32 vblanks = UiDraw_VBlankCount();
+  Debug_Log("vblanks: %lu in 5 s", (unsigned long)(vblanks - vblanks_seen));
+  vblanks_seen = vblanks;
   Debug_Log("bottom screen: worst draw %.1f, present %.1f (vblank wait %.1f) ms | %d frames presented, %d over 8 ms | "
-            "map: %d view redraws (worst %.1f ms: scan %.1f grid %.1f tiles %.1f marks %.1f), %d whole",
+            "map: %d view redraws (worst step %.1f ms: scan+grid %.1f cells %.1f marks %.1f copy %.1f), %d whole",
             g_ui_worst_ms, g_pres_worst_ms, g_pres_wait_worst_ms, g_ui_redraws, g_ui_slow_frames, map_views, map_view_ms,
             map_parts[0], map_parts[1], map_parts[2], map_parts[3], map_fulls);
   g_ui_worst_ms = g_pres_worst_ms = g_pres_wait_worst_ms = 0;
@@ -1368,7 +1372,9 @@ int main(int argc, char** argv) {
       }
       if (record) RecordTop(GpuPpu3ds_ReadTop(), frameCtr, t_logic, t_draw);
       u64 t1 = svcGetSystemTick();
-      const bool ui_changed = BottomUi_Frame(&perf);
+      // The bottom screen's last swap not shown yet (a slow frame before this one): its work waits a frame rather
+      // than block here on a vblank (up to 16 ms at 268 MHz, the map's hitch with UiDraw_WaitSwapShown).
+      const bool ui_changed = UiDraw_SwapPending() ? false : BottomUi_Frame(&perf);
       t_ui = svcGetSystemTick() - t1;
       if (ui_changed) {
         // Nothing new on the top screen from us (skipped frame, or the

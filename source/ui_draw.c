@@ -46,6 +46,17 @@ void UiDraw_WaitSwapShown(void) {
   g_swap_tick = 0;
 }
 
+bool UiDraw_SwapPending(void) {
+  if (!g_swap_tick) return false;
+  if (g_vblanks != g_vblanks_at_swap || svcGetSystemTick() - g_swap_tick >= SYSCLOCK_ARM11 / 59) {
+    g_swap_tick = 0;
+    return false;
+  }
+  return true;
+}
+
+u32 UiDraw_VBlankCount(void) { return g_vblanks; }
+
 float UiDraw_TakeWaitMs(void) {
   const float ms = (float)((double)g_wait_ticks * 1000.0 / SYSCLOCK_ARM11);
   g_wait_ticks = 0;

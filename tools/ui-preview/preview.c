@@ -177,6 +177,24 @@ int main(int argc, char **argv) {
   }
   TapTab(kMap);
   Shot("map");
+  {   // Samus a square on: the map's view is redrawn in steps (MapViewStep), which must end as a whole redraw would
+    static uint32_t stepped[320 * 240];
+    samus_x_pos += 0x100;
+    for (int i = 0; i < 6; i++) BottomUi_Frame(&perf);
+    memcpy(stepped, UiDraw_Screen(GFX_BOTTOM).px, sizeof(stepped));
+    TapTab(kMap);
+    g_now += 1000;
+    BottomUi_Frame(&perf), BottomUi_Frame(&perf);
+    const bool same = !memcmp(stepped, UiDraw_Screen(GFX_BOTTOM).px, sizeof(stepped));
+    float view_ms, parts[4];
+    int views, fulls;
+    BottomUi_TakeMapTimes(&view_ms, parts, &views, &fulls);
+    printf("map view redrawn in steps (%d stepped, %d whole): %s the whole redraw\n", views, fulls, same ? "same as" : "DIFFERENT FROM");
+    if (!same) Dump("map-view-stepped.ppm");
+    samus_x_pos -= 0x100;
+    TapTab(kMap);
+    g_now += 1000;
+  }
 #if DEBUG_TOOLS
   Tap(184, 76);                      // pick a map cell
   Shot("map, a room picked");

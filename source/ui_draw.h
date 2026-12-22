@@ -69,6 +69,10 @@ void UiDraw_WaitSwapShown(void);
 // Milliseconds UiDraw_WaitSwapShown spent blocked on a vblank since the last call (for the
 // perf recorder: part of what a present costs is waiting, not working).
 float UiDraw_TakeWaitMs(void);
+// The last swap is not on screen yet: presenting now would have to wait for it (UiDraw_WaitSwapShown).
+bool UiDraw_SwapPending(void);
+// GSP's top-screen vblanks seen so far (for the debug log: about 60 a second when the count works).
+u32 UiDraw_VBlankCount(void);
 
 // Everything drawn after UiClipY stays within rows y0..y1-1, until UiNoClip.
 void UiClipY(int y0, int y1);
