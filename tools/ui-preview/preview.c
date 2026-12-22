@@ -196,6 +196,18 @@ int main(int argc, char **argv) {
   Shot("map, HUD on the right side");
   Tap(280, 96);                      // the column's second weapon row
   Shot("map, HUD on the right side, a weapon tapped");
+  {   // every weapon lit in turn: the square icons' boxes as wide as the missile's, their pictures untouched
+    static const char *const kNames[] = { "missile", "super missile", "power bomb", "grapple", "X-ray" };
+    const uint16 old = hud_item_index;
+    for (int k = 1; k <= 5; k++) {
+      char what[64];
+      hud_item_index = (uint16)k;
+      g_rtl_hud_select.item = -1;   // not the tap just above
+      snprintf(what, sizeof(what), "map, HUD on the right side, %s lit", kNames[k - 1]);
+      Shot(what);
+    }
+    hud_item_index = old;
+  }
   BottomUi_SetStartPaused(true);     // START, then SELECT: the area's items, over the whole screen
   BottomUi_Pad(kUiPadSelect, kUiPadSelect);
   Shot("map, HUD on the right side, START + SELECT: items window");

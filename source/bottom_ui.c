@@ -1533,8 +1533,10 @@ static void DrawHudItemAs(Surface s, int i, int x, int y, int size) {
 }
 static void DrawHudItem(Surface s, int i, int x, int y) { DrawHudItemAs(s, i, x, y, kHudBig); }
 
-// A square icon (2x2 tiles) as wide as the missile's (3x2): its box widened by repeating the column inside each side
-// edge four times, the picture untouched; at the bar's 1.5x, 36x24 like the missile.
+// Every weapon's box as wide as the missile's (3x2 tiles, 36x24 at the bar's 1.5x). A square icon (2x2) keeps its
+// picture untouched in the middle; only its box grows: 4 columns (6 px) more on each side, inside the edge column,
+// coloured as the box's own border rows and its plain fill. Repeating the icon's own columns instead put a band through
+// the grapple and the X-ray, whose drawing reaches them (owner, 2026-12-22).
 static void DrawHudItemWide(Surface s, int i, int x, int y) {
   if (kHudIcons[i].w == 3) {
     DrawHudItem(s, i, x, y);
@@ -1554,13 +1556,23 @@ static void DrawHudItemWide(Surface s, int i, int x, int y) {
       }
     }
   }
+  // The box's plain fill: the colour its second and second-to-last columns have most in the middle rows.
+  int count[4] = { 0 };
+  for (int sy = 2; sy < 14; sy++) count[idx[sy][1]]++, count[idx[sy][14]]++;
+  int fill = 0;
+  for (int c = 1; c < 4; c++)
+    if (count[c] > count[fill]) fill = c;
   const uint16_t *pal = (const uint16_t *)RomPtr(0xB6F000 + (pal_entry >> 10 & 7) * 8);
   for (int oy = 0; oy < 24; oy++) {
     const int sy = oy * 16 / 24;
+    const bool border_row = sy < 2 || sy >= 14;
     for (int ox = 0; ox < 36; ox++) {
-      const int wx = ox * 24 / 36;   // in the 24-wide icon
-      const int sx = wx == 0 ? 0 : wx < 5 ? 1 : wx < 19 ? wx - 4 : wx < 23 ? 14 : 15;
-      const int c = idx[sy][sx];
+      const int wx = ox * 24 / 36;   // in a 24-column box: edge, 4 grown, the icon's 14 inner columns, 4 grown, edge
+      int c;
+      if (wx == 0) c = idx[sy][0];
+      else if (wx == 23) c = idx[sy][15];
+      else if (wx >= 5 && wx < 19) c = idx[sy][wx - 4];
+      else c = border_row ? idx[sy][wx < 5 ? 1 : 14] : fill;
       if (c) UiFillRect(s, x + ox, y + oy, 1, 1, Bgr555ToRgb(pal[c]));
     }
   }
