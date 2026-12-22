@@ -954,6 +954,11 @@ Audio off on the 2DS (2026-10-03, WIDE on) changes little: A923 shown 44.3 (46.5
 
 ## Decisions log
 
+- 2026-12-22: the STATES list is ordered by creation (the state's id, newest first), no longer by the last save (the
+  owner's wish: saving over a state sent it to the top, with the highest number, as P4.11 did). Saving over a state keeps
+  its place and number and shows its new date and picture; the on-screen list (`BottomUi_StateSaved`) and the list read
+  from the card after a restart (`States_Scan`) agree. Ids already grow with creation (`States_NextId`), so no file is
+  renamed. `tools/states-test` saves over the oldest, a middle and the newest state.
 - 2026-12-08: HEAVY PHYSICS' Speed Booster jump (a Reddit report: the Grapple Beam could not be reached with the
   option). The Post Crocomire Jump Room's leap from the ramp to the left door needs the height and the air time the
   Speed Booster adds to a jump (`samus_x_extra_run_speed`); the option's gravity (0x3400, the original 0x1C00) took

@@ -35,9 +35,9 @@ int main(int argc, char **argv) {
   }
   CHECK(States_NextId() == 12346);
   CHECK(States_Scan(list, 8) == 4);
-  CHECK(list[0].id == 12345 && list[1].id == 3 && list[2].id == 0 && list[3].id == 7);   // newest first, undated last
-  CHECK(list[1].has_info && list[1].health == 99 && list[1].max_reserve == 100 && list[1].mark == 3 && !strcmp(list[1].version, "v0.2.3-dev.1+abc"));
-  CHECK(!list[3].has_info);
+  CHECK(list[0].id == 12345 && list[1].id == 7 && list[2].id == 3 && list[3].id == 0);   // by creation (id), not by date
+  CHECK(list[2].has_info && list[2].health == 99 && list[2].max_reserve == 100 && list[2].mark == 3 && !strcmp(list[2].version, "v0.2.3-dev.1+abc"));
+  CHECK(!list[1].has_info);
   CHECK(States_Scan(list, 2) == 4);   // the total, with the list cut
 
   // The screenshot round trip and its size check.
@@ -101,6 +101,34 @@ int main(int argc, char **argv) {
     char times[200];
     States_LastWriteTimes(times, sizeof(times));
     CHECK(strstr(times, "sav_write=") != NULL);
+  }
+
+  // Saving over the oldest, a middle and the newest state keeps the order (and so the numbers): the list read again
+  // from the card, as after a restart, is still by creation; each one has its new date.
+  {
+    for (int k = 0; k < 4; k++) {
+      char p[48];
+      snprintf(p, sizeof(p), "saves/save%d.sav", 20 + k);
+      Touch(p);
+      StateInfo si = { .id = 20 + k, .has_info = true, .saved_at = 5000 + k };
+      CHECK(States_WriteInfo(&si));
+    }
+    static const int over[3] = { 0, 21, 23 };   // the oldest, a middle one, the newest
+    for (int k = 0; k < 3; k++) {
+      uint8_t *a = malloc(100);
+      memset(a, k, 100);
+      StateInfo info = { 0 };
+      info.id = over[k], info.has_info = true, info.saved_at = 9000 + k;
+      CHECK(States_SaveAsync(over[k], a, 100, &info, NULL));
+      States_WaitWrites();
+      static StateInfo l[16];
+      const int n = States_Scan(l, 16);
+      CHECK(n == 7);
+      static const int order[7] = { 12345, 23, 22, 21, 20, 7, 0 };
+      for (int i = 0; i < n && i < 7; i++) CHECK(l[i].id == order[i]);
+      for (int i = 0; i < n; i++)
+        if (l[i].id == over[k]) CHECK(l[i].saved_at == 9000 + k);
+    }
   }
 
   if (!g_fail) printf("states_test: OK\n");

@@ -2424,13 +2424,15 @@ void BottomUi_StateSaved(int slot, bool ok, const void *state_info) {
     int at = -1;
     for (int i = 0; i < g_states_n; i++)
       if (g_states[i].id == slot) at = i;
-    if (at < 0) {   // a new one: the newest, first
+    if (at >= 0) {   // saved over: its new date and picture, in its place (the list is by creation, States_Scan)
+      g_states[at] = *now;
+    } else {   // a new one: the newest, first
       if (g_states_n < kStListMax) g_states_n++;
       at = g_states_n - 1;
       g_states_total++;
+      for (int i = at; i > 0; i--) g_states[i] = g_states[i - 1];
+      g_states[0] = *now;
     }
-    for (int i = at; i > 0; i--) g_states[i] = g_states[i - 1];
-    g_states[0] = *now;
   } else if (!ok) {
     RefreshSlots();
   }

@@ -20,7 +20,7 @@ typedef struct {
   char version[32];       // the build that saved it
 } StateInfo;
 
-// Scans saves/: fills `out` (up to `max`) newest first, returns how many states there are in all.
+// Scans saves/: fills `out` (up to `max`) newest first by creation (id), not by the last save, returns how many states there are in all.
 int States_Scan(StateInfo *out, int max);
 
 // The id a new state takes: one past the largest in use.

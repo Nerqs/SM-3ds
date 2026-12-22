@@ -98,9 +98,10 @@ static float TicksMs(uint64_t t) {
 }
 static int g_failed = -1;
 
+// By creation, the newest first: a new state takes the next id (States_NextId), so saving over a state keeps its place
+// and its number in the list (owner's wish, 2026-12-22; it went to the top, by its new date, as in the original).
 static int CmpNewest(const void *a, const void *b) {
   const StateInfo *x = a, *y = b;
-  if (x->saved_at != y->saved_at) return x->saved_at < y->saved_at ? 1 : -1;   // no date (an old state) sorts last
   return y->id - x->id;
 }
 
