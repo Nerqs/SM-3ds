@@ -3,7 +3,7 @@
 # in resources/ and the romfs. For Windows, where devkitPro has no bannertool: run it through WSL (build-all.ps1 does).
 # Linux and CI can use the Makefile's `cia` target instead.
 #   tools/make-cia.sh ELF OUT.cia "TITLE" PRODUCT_CODE UNIQUE_ID VERSION ["AUTHOR"]
-#   e.g. tools/make-cia.sh output/SuperMetroid3DSPort.elf output/x.cia "Super Metroid 3DS Port" SM3DS-NEW 0xF53D1 v1.0.16
+#   e.g. tools/make-cia.sh output/SuperMetroid3DSNew.elf output/x.cia "Super Metroid 3DS New" SM3DS-NEW 0xF53D1 v1.0.16
 set -e
 [ $# -ge 6 ] || { sed -n '2,7p' "$0"; exit 2; }
 elf=$1 out=$2 title=$3 code=$4 uid=$5 version=$6 author=${7:-snesrev, C. Averill, tinaut1986}

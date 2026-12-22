@@ -18,7 +18,7 @@ $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
 $unix = "/" + $root.Substring(0, 1).ToLower() + $root.Substring(2).Replace("\", "/")
 $versionArg = if ($Version) { "VERSION=$Version" } else { "" }
 $variants = @(
-  @{ Name = "new"; Old = 0; Out = "SuperMetroid3DSPort"; Title = "Super Metroid 3DS Port"; Code = "SM3DS-NEW"; Uid = "0xF53D1" },
+  @{ Name = "new"; Old = 0; Out = "SuperMetroid3DSNew";  Title = "Super Metroid 3DS New" ; Code = "SM3DS-NEW"; Uid = "0xF53D1" },
   @{ Name = "old"; Old = 1; Out = "SuperMetroid3DSOld";  Title = "Super Metroid 3DS Old";  Code = "SM3DS-OLD"; Uid = "0xF53D2" }
 )
 foreach ($v in $variants) {
