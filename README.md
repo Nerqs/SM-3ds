@@ -140,7 +140,7 @@ consoles' updater follows these releases. The last number of the version can be 
 3. In PowerShell, in the project folder:
 
    ```powershell
-   .\build-all.ps1 -Version v1.1.3
+   .\build-all.ps1 -Version v1.1.4
    ```
 
    The files go to `dist\`. Add `-Repo owner/name` to turn the updater on in a local build.

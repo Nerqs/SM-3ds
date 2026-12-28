@@ -6,9 +6,8 @@ Mission port's. None of this folder goes into the build: only the files in `reso
 
 ## In use (`resources/`)
 
-- `banner.png` (this fork): the game's own SUPER METROID logo, cut out of the title screen as the port renders it
-  (1x, transparent background, 256x128 RGBA). Upstream's was `banner_samus_on_guard.png` here.
-- `icon.png` (this fork): a Metroid in its tube, drawn for the fork. Upstream's was `icon_baby_metroid.png` here.
+- `banner.png` and `icon.png` (this fork): plain letters, the game's name and SM, nothing from the game. Upstream's
+  were `banner_samus_on_guard.png` and `icon_baby_metroid.png` here.
 - `audio/audio.wav`: "Beyond The Final Gate", a 2.93 s cut (44.1 kHz, 16-bit stereo PCM); its source is
   `audio/Beyond_The_Final_Gate_trimmed_2.9s.mp3`.
 
