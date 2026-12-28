@@ -71,6 +71,13 @@ traz quatro arquivos:
 
 Precisa de um 3DS com custom firmware (Luma3DS) e do FBI para instalar `.cia`.
 
+**Pela câmera:** no FBI, abra Remote Install > Scan QR Code e aponte para o código do seu console. Ele baixa e instala a
+versão mais recente.
+
+| New 3DS / New 2DS | Old 3DS / 3DS XL / 2DS |
+| :---: | :---: |
+| <img src="docs/qr/new.png" width="220" alt="QR code da versão New"> | <img src="docs/qr/old.png" width="220" alt="QR code da versão Old"> |
+
 1. Instale com o FBI o `.cia` do seu console. Ou copie o `.3dsx` para `sdmc:/3ds/` e abra pelo Homebrew Launcher.
 2. Copie a sua ROM para esta pasta do cartão SD (se ela não existir, o jogo cria na primeira vez que abrir):
 
