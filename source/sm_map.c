@@ -236,6 +236,17 @@ bool SmMap_HasMapStation(int area) {
   return area >= 0 && area < 6 && map_station_byte_array[area] != 0;
 }
 
+// The map a station gives leaves the secret rooms out: a bit per cell for each area, in the explored bitmap's order
+// (kPauseMenuMapData, which LoadPauseMenuMapTilemap and the minimap read).
+#define kStationMapData 0x829717
+bool SmMap_OnStationMap(int area, int col, int row) {
+  if (!SmMap_HasMapStation(area) || col < 0 || col >= kSmMapCols || row < 0 || row >= kSmMapRows) return false;
+  const uint32_t entry = kStationMapData + 2 * area, bank = 0x820000;
+  const uint8_t *bits = RomPtr(bank | Word(RomPtr(entry)));
+  const int i = CellIndex(col, row);
+  return (bits[i >> 3] & (0x80 >> (i & 7))) != 0;
+}
+
 // A room's header gives a rectangle of screens, but the room is often not a rectangle:
 // the screens it does not use are full of solid blocks (and the map leaves them blank),
 // so the rectangles of neighbouring rooms overlap a lot. Which screens a room really has

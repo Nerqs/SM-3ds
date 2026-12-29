@@ -1212,7 +1212,8 @@ Audio off on the 2DS (2026-10-03, WIDE on) changes little: A923 shown 44.3 (46.5
   0). Tile `0x1F` = blank. `map_tiles_explored` (RAM `$7F7`, 256 bytes, same cell
   order, MSB first) is live for the current area; other areas are in
   `explored_map_tiles_saved` (RAM `$CD52`, 256 bytes each, areas 0-5); Ceres has no
-  saved bits. `map_station_byte_array[area]` != 0 shows every cell. Room headers:
+  saved bits. `map_station_byte_array[area]` != 0 also shows the
+  cells in the area's station map (`$82:9717`, a bitmap in the same order, without the secret rooms). Room headers:
   scanning bank `$8F` for the 11-byte `RoomDefHeader` followed by a known room-state
   condition routine (`$E5E6/E5EB/E5FF/E612/E629/E640/E652/E669/E676`) finds 262
   rooms; 250 are reachable from Landing Site by following door lists (u16 pointers

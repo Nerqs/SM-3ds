@@ -58,8 +58,10 @@ bool SmMap_RenderSprite(int sprite, uint16_t chr, SmMapSprite *out);
 // not one of a smaller room whose box overlaps. The box alone also covers blank cells.
 bool SmMap_RoomOwnsCell(const SmRoom *room, int col, int row);
 
-// True if the area's map station has been used, so every existing cell shows.
+// True if the area's map station has been used.
 bool SmMap_HasMapStation(int area);
+// Whether the area's map station was used and its map has this cell (the secret rooms are not on it).
+bool SmMap_OnStationMap(int area, int col, int row);
 // While `hide`, the area Samus is in counts as one whose station was not used: the map as it was before.
 void SmMap_HideStation(bool hide);
 // Changes when what the MAP tab shows of `area` changes: its explored cells, its bosses, its map station, the items taken

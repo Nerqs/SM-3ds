@@ -72,6 +72,31 @@ int main(int argc, char **argv) {
     for (int k = 0; k < kSmPickupKinds; k++)
       if (kinds[k] != kWant[k]) bad++, printf("FAIL item kind %d: %d, expected %d\n", k, kinds[k], kWant[k]);
   }
+  // The map a station gives (SmMap_OnStationMap): the same cells as the game's own pause map, nothing explored.
+  {
+    void LoadPauseMenuMapTilemap(void);
+    int count;
+    const SmPickup *items = SmMap_Pickups(&count);
+    memset(map_tiles_explored, 0, 256);
+    for (int area = 0; area < 6; area++) {
+      area_index = area;
+      map_station_byte_array[area] = 0xFF;
+      LoadPauseMenuMapTilemap();
+      const uint16_t *game = (const uint16_t *)(g_ram + 0x4000);
+      int all = 0, shown = 0, diff = 0, secret_items = 0;
+      for (int row = 0; row < kSmMapRows; row++)
+        for (int col = 0; col < kSmMapCols; col++) {
+          bool exists;
+          SmMap_Cell(area, col, row, &exists, NULL);
+          const bool ours = exists && SmMap_OnStationMap(area, col, row);
+          const bool theirs = (game[(col >= 32 ? 1024 : 0) + row * 32 + (col & 31)] & 0x3FF) != 0x1F;
+          all += exists, shown += ours, diff += ours != theirs;
+        }
+      for (int i = 0; i < count; i++) secret_items += items[i].area == area && !SmMap_OnStationMap(area, items[i].col, items[i].row);
+      printf("area %d: its station gives %d of %d cells, %d items are in the others\n", area, shown, all, secret_items);
+      if (diff) bad++, printf("FAIL area %d: %d cells differ from the game's pause map\n", area, diff);
+    }
+  }
   if (bad) return 1;
   printf("map_test: OK\n");
   return 0;

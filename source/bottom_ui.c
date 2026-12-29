@@ -707,7 +707,12 @@ static bool TileItemDot(uint16_t tile, uint32_t *col, uint32_t *fill) {
   return true;
 }
 
-static void DrawItemMarks(Surface s, int area, bool station) {
+// Whether the map shows a cell: been there, on the map its station gave, or SPOILERS.
+static bool CellShown(int area, int col, int row, bool explored) {
+  return explored || g_show_spoilers || SmMap_OnStationMap(area, col, row);
+}
+
+static void DrawItemMarks(Surface s, int area) {
   int n;
   const SmPickup *items = SmMap_Pickups(&n);
   const int cell = MAP_CELL;
@@ -724,7 +729,7 @@ static void DrawItemMarks(Surface s, int area, bool station) {
     if (!first) continue;
     bool exists, explored;
     SmMap_Cell(area, it->col, it->row, &exists, &explored);
-    if (!exists || (!explored && !station)) continue;
+    if (!exists || !CellShown(area, it->col, it->row, explored)) continue;
     const int x = MapPxX(it->col), y = MapPxY(it->row);
     if (x + cell <= MAP_X0 || x >= MAP_X1 || y + cell <= MAP_Y0 || y >= MAP_VIEW_Y1) continue;
     uint32_t col = COL_TEXT, fill = 0;
@@ -932,35 +937,35 @@ static void DrawDoor(Surface s, const SmDoor *d, SmDoorColor color) {
   UiFillRect(s, r.x, r.y, r.w, r.h, kCol[color]);
 }
 
-static bool DoorShown(const SmDoor *d, int area, bool station) {
+static bool DoorShown(const SmDoor *d, int area) {
   if (d->room->area != area) return false;
   bool exists = false, explored = false;
   SmMap_Cell(area, d->col, d->row, &exists, &explored);
-  return exists && (explored || (g_show_spoilers && station));
+  return exists && (explored || g_show_spoilers);
 }
 
 // Whether the other side of the wall has a shown door that is locked: its colour says it all.
-static bool LockedAcross(const SmDoor *d, int area, bool station) {
+static bool LockedAcross(const SmDoor *d, int area) {
   static const int8_t kDx[4] = { 1, -1, 0, 0 }, kDy[4] = { 0, 0, 1, -1 };   // by SmDoorSide
   int n;
   const SmDoor *o = SmMap_Doors(&n);
   for (int i = 0; i < n; i++, o++)
     if (o->col == d->col + kDx[d->side] && o->row == d->row + kDy[d->side] && o->side == (d->side ^ 1) &&
-        DoorShown(o, area, station) && SmMap_DoorLocked(o)) return true;
+        DoorShown(o, area) && SmMap_DoorLocked(o)) return true;
   return false;
 }
 
 // The doors: the blue ones, then over them those that need something to open, in their colour (blue once opened). Only
 // in the cells the player has been to; with SPOILERS, in every cell the map shows.
-static void DrawDoors(Surface s, int area, bool station) {
+static void DrawDoors(Surface s, int area) {
   int n;
   const SmDoor *doors = SmMap_BlueDoors(&n);
   for (int i = 0; i < n; i++)
-    if (DoorShown(&doors[i], area, station) && !LockedAcross(&doors[i], area, station)) DrawDoor(s, &doors[i], kSmDoorBlue);
+    if (DoorShown(&doors[i], area) && !LockedAcross(&doors[i], area)) DrawDoor(s, &doors[i], kSmDoorBlue);
   doors = SmMap_Doors(&n);
   for (int pass = 0; pass < 2; pass++)   // the same door may be there in more than one state of its room
     for (int i = 0; i < n; i++) {
-      if (!DoorShown(&doors[i], area, station) || SmMap_DoorLocked(&doors[i]) != (pass == 1)) continue;
+      if (!DoorShown(&doors[i], area) || SmMap_DoorLocked(&doors[i]) != (pass == 1)) continue;
       DrawDoor(s, &doors[i], pass ? (SmDoorColor)doors[i].color : kSmDoorBlue);
     }
 }
@@ -1045,21 +1050,19 @@ static void PartAdd(Rect r);
 
 // The map page's view, in steps that MapViewStep can also run one per frame: what is shown and where (MapPrep), the
 // grid, the cells, then the sprites, item marks and doors over them.
-typedef struct { int area; bool station; int min_c, max_c, min_r, max_r; bool samus_here; int sc, sr; } MapCtx;
+typedef struct { int area; int min_c, max_c, min_r, max_r; bool samus_here; int sc, sr; } MapCtx;
 
 static void MapPrep(Surface s, const UiPerf *p, MapCtx *m) {
   const int area = ShownMapArea();
   m->area = area;
-  // SPOILERS on: the whole area, the rooms not visited as a map station shows them. Only drawn so: the game's map
-  // data is not touched, and switching SPOILERS off brings back what was explored.
-  const bool station = SmMap_HasMapStation(area) || g_show_spoilers;
-  m->station = station;
+  // SPOILERS on: the whole area, secret rooms included, what was not visited in the colour a map station gives. Only
+  // drawn so: the game's map data is not touched, and switching SPOILERS off brings back what was there.
   int min_c = kSmMapCols, max_c = -1, min_r = kSmMapRows, max_r = -1;   // shown cells
   for (int row = 1; row < kSmMapRows; row++) {
     for (int col = 0; col < kSmMapCols; col++) {
       bool exists, explored;
       SmMap_Cell(area, col, row, &exists, &explored);
-      if (!exists || (!explored && !station)) continue;
+      if (!exists || !CellShown(area, col, row, explored)) continue;
       if (col < min_c) min_c = col;
       if (col > max_c) max_c = col;
       if (row < min_r) min_r = row;
@@ -1093,7 +1096,7 @@ static void MapPaintCells(Surface s, const MapCtx *m) {
       if (x + MAP_CELL <= MAP_X0 || x >= MAP_X1) continue;
       bool exists, explored;
       SmMap_Cell(m->area, col, row, &exists, &explored);
-      if (!exists || (!explored && !m->station)) continue;
+      if (!exists || !CellShown(m->area, col, row, explored)) continue;
       DrawMapTile(s, x, y, SmMap_CellTile(m->area, col, row, explored));
     }
   }
@@ -1107,8 +1110,8 @@ static void MapPaintOverlays(Surface s, const MapCtx *m) {
   SmMapIcon icons[kSmMapMaxIcons];
   const int icon_count = SmMap_Icons(m->area, icons, kSmMapMaxIcons);
   for (int i = icon_count - 1; i >= 0; i--) DrawMapSprite(s, &icons[i]);
-  DrawItemMarks(s, m->area, m->station);
-  DrawDoors(s, m->area, m->station);
+  DrawItemMarks(s, m->area);
+  DrawDoors(s, m->area);
 #if DEBUG_TOOLS
   const SmRoom *picked = SelectedRoom(m->area);
   if (picked) {   // the room picked for a warp, and the door the warp will use
