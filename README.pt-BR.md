@@ -146,7 +146,7 @@ atualizador dos consoles segue essas Releases. O último número da versão pode
 3. No PowerShell, na pasta do projeto:
 
    ```powershell
-   .\build-all.ps1 -Version v1.1.4
+   .\build-all.ps1 -Version v1.1.5
    ```
 
    Os arquivos saem em `dist\`. Acrescente `-Repo usuario/repositorio` para ligar o atualizador num build local.
